@@ -1,0 +1,60 @@
+# Baut bei jeder Änderung automatisch die APK und legt sie als Release ab.
+# Die APK landet NICHT im Actions-Speicher (0,5 GB), sondern als Release-Datei.
+name: APK bauen
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      VERSION_CODE: ${{ github.run_number }}
+      VERSION_NAME: 0.1.${{ github.run_number }}
+      KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+      KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+      KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+      KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+
+    steps:
+      - name: Code holen
+        uses: actions/checkout@v6
+
+      - name: Java 21 einrichten
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Gradle 9.9.4 einrichten
+        uses: gradle/actions/setup-gradle@v5
+        with:
+          gradle-version: "9.9.4"
+
+      - name: Signierschlüssel bereitstellen
+        if: env.KEYSTORE_BASE64 != ''
+        run: |
+          echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
+          echo "KEYSTORE_FILE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
+
+      - name: Warnung, falls kein Schlüssel hinterlegt ist
+        if: env.KEYSTORE_BASE64 == ''
+        run: echo "::warning::Keine Signier-Secrets gefunden – APK wird mit wechselndem Debug-Schlüssel signiert (Updates nur nach Deinstallation möglich)."
+
+      - name: APK bauen
+        run: gradle :app:assembleRelease --no-daemon --stacktrace
+
+      - name: Release mit APK anlegen
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          APK="wandtablet-kiosk-${VERSION_NAME}.apk"
+          cp app/build/outputs/apk/release/app-release.apk "$APK"
+          gh release create "v${VERSION_NAME}" "$APK" \
+            --title "Version ${VERSION_NAME}" \
+            --notes "Automatisch gebaut aus Commit ${GITHUB_SHA::7}."
