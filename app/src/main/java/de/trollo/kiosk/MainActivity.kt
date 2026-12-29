@@ -16,6 +16,7 @@ import android.os.BatteryManager
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import android.os.SystemClock
 import android.provider.Settings
 import android.speech.tts.TextToSpeech
@@ -59,7 +60,8 @@ import kotlin.random.Random
  *  - Helligkeit, Bildschirmschoner mit wandernder Uhr, Zeitplan (nachts schwarz)
  *  - Tägliche Update-Prüfung mit Hinweis
  *  - ioBroker: Meldungen (Akku, Anzeige …), Befehle (neu laden, aufwecken, Helligkeit, vorlesen),
- *    Bewegungsmelder weckt das Display (über REST-API mit Long-Polling)
+ *    Bewegungsmelder weckt das Display (über REST-API mit Long-Polling).
+ *    Meldungen laufen auch weiter, wenn das Display aus ist; Bewegung/Befehl schaltet es wieder ein.
  */
 class MainActivity : Activity() {
 
@@ -69,7 +71,7 @@ class MainActivity : Activity() {
         private const val TAKT_MS = 10_000L
         private const val UHR_WANDERN_MS = 60_000L
         private const val UPDATE_ABSTAND_MS = 24L * 60 * 60 * 1000
-        private const val MELDEN_ALLE_TAKTE = 6 // 6 × 10 s = jede Minute
+        private const val MELDEN_MS = 60_000L
         private const val SCHONER_EINBLENDEN_MS = 1_500L
     }
 
@@ -104,11 +106,15 @@ class MainActivity : Activity() {
             if (bewegung) letzteBeruehrung = SystemClock.elapsedRealtime()
             pruefeSchoner()
             pruefeUpdate()
-            if (++meldeTakt >= MELDEN_ALLE_TAKTE) {
-                meldeTakt = 0
-                melden()
-            }
             handler.postDelayed(this, TAKT_MS)
+        }
+    }
+
+    /** Eigener Zeitgeber für die Meldungen – läuft auch weiter, wenn das Display aus ist. */
+    private val meldeTakt = object : Runnable {
+        override fun run() {
+            melden()
+            handler.postDelayed(this, MELDEN_MS)
         }
     }
 
@@ -116,7 +122,6 @@ class MainActivity : Activity() {
     private var iob: IoBrokerVerbindung? = null
     private var iobSchluessel = ""
     private var bewegung = false
-    private var meldeTakt = MELDEN_ALLE_TAKTE - 1 // erste Meldung gleich nach dem Start
 
     // Sprachausgabe
     private var tts: TextToSpeech? = null
@@ -242,6 +247,7 @@ class MainActivity : Activity() {
         vollbild()
 
         netzUeberwachen()
+        handler.postDelayed(meldeTakt, 5_000L)
 
         geladeneUrl = einst.visUrl
         if (savedInstanceState != null) {
@@ -261,6 +267,26 @@ class MainActivity : Activity() {
     override fun onPause() {
         handler.removeCallbacks(takt)
         super.onPause()
+        // Display ausgeschaltet? Dann „Aus“ melden
+        handler.postDelayed({ if (!displayAn()) anzeigeMelden() }, 1_000L)
+    }
+
+    private fun displayAn(): Boolean =
+        (getSystemService(Context.POWER_SERVICE) as PowerManager).isInteractive
+
+    /** Display einschalten, falls es aus ist (z. B. nach Druck auf die Power-Taste). */
+    @Suppress("DEPRECATION")
+    private fun displayEinschalten() {
+        if (displayAn()) return
+        try {
+            val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
+            val sperre = pm.newWakeLock(
+                PowerManager.SCREEN_BRIGHT_WAKE_LOCK or PowerManager.ACQUIRE_CAUSES_WAKEUP,
+                "wandtablet:aufwecken"
+            )
+            sperre.acquire(10_000L) // läuft nach 10 s ab; danach hält FLAG_KEEP_SCREEN_ON das Display an
+        } catch (_: Exception) {
+        }
     }
 
     /** Einstellungen übernehmen (beim Start und nach dem Zurückkommen aus den Einstellungen). */
@@ -431,6 +457,7 @@ class MainActivity : Activity() {
     /** VIS wieder zeigen (Bewegung, Befehl aus ioBroker). */
     private fun aufwecken() {
         letzteBeruehrung = SystemClock.elapsedRealtime()
+        displayEinschalten()
         setzeModus(Modus.AUS)
     }
 
@@ -530,7 +557,7 @@ class MainActivity : Activity() {
         iob?.melden(mapOf("anzeige" to anzeigeText(), "helligkeit" to aktuelleHelligkeit()))
     }
 
-    private fun anzeigeText() = when (modus) {
+    private fun anzeigeText() = if (!displayAn()) "Aus" else when (modus) {
         Modus.AUS -> "VIS"
         Modus.UHR -> "Uhr"
         Modus.SCHWARZ -> "Schwarz"

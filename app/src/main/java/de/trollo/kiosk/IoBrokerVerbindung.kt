@@ -197,7 +197,7 @@ class IoBrokerVerbindung(
         zustand("akku", "Akkustand", "number", "value.battery", unit = "%")
         zustand("laedt", "Ladekabel angeschlossen", "boolean", "indicator")
         zustand("temperatur", "Akkutemperatur", "number", "value.temperature", unit = "°C")
-        zustand("anzeige", "Anzeige (VIS / Uhr / Schwarz)", "string", "text")
+        zustand("anzeige", "Anzeige (VIS / Uhr / Schwarz / Aus)", "string", "text")
         zustand("helligkeit", "Aktuelle Helligkeit", "number", "value", unit = "%")
         zustand("bildschirm", "Bildschirmgröße", "string", "text")
         zustand("version", "App-Version", "string", "text")
