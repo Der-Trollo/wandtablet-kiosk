@@ -22,22 +22,30 @@ import kotlin.random.Random
  */
 class IoBrokerVerbindung(
     basisUrl: String,
-    private val beobachten: List<String>,
+    ordnerName: String,
+    beobachten: List<String>,
     private val beiAenderung: (id: String, wert: Any?, ack: Boolean) -> Unit,
     private val beiStatus: (String) -> Unit
 ) {
 
     companion object {
-        const val ORDNER = "0_userdata.0.Tablet"
-        const val BEFEHL_NEU_LADEN = "$ORDNER.befehl.neu_laden"
-        const val BEFEHL_AUFWECKEN = "$ORDNER.befehl.aufwecken"
-        const val BEFEHL_HELLIGKEIT = "$ORDNER.befehl.helligkeit"
-        const val BEFEHL_SPRECHEN = "$ORDNER.befehl.sprechen"
-        val BEFEHLE = listOf(BEFEHL_NEU_LADEN, BEFEHL_AUFWECKEN, BEFEHL_HELLIGKEIT, BEFEHL_SPRECHEN)
-
         private const val POLLING_TIMEOUT_MS = 30_000
         private const val WIEDERHOLEN_MS = 5_000L
+
+        /** Nur Buchstaben, Ziffern, _ und - erlaubt (Punkte würden Unterordner erzeugen). */
+        fun ordnerSaeubern(name: String): String =
+            name.trim().replace(Regex("[^A-Za-z0-9_-]"), "_").ifEmpty { "Tablet" }
+
+        fun ordnerPfad(name: String) = "0_userdata.0.${ordnerSaeubern(name)}"
     }
+
+    val ORDNER = ordnerPfad(ordnerName)
+    val BEFEHL_NEU_LADEN = "$ORDNER.befehl.neu_laden"
+    val BEFEHL_AUFWECKEN = "$ORDNER.befehl.aufwecken"
+    val BEFEHL_HELLIGKEIT = "$ORDNER.befehl.helligkeit"
+    val BEFEHL_SPRECHEN = "$ORDNER.befehl.sprechen"
+    private val befehle = listOf(BEFEHL_NEU_LADEN, BEFEHL_AUFWECKEN, BEFEHL_HELLIGKEIT, BEFEHL_SPRECHEN)
+    private val alleBeobachten = befehle + beobachten
 
     private val basis = basisUrl.trim().trimEnd('/')
     private val haupt = Handler(Looper.getMainLooper())
@@ -133,7 +141,7 @@ class IoBrokerVerbindung(
     /** Long-Polling: Anfrage bleibt offen, bis ioBroker eine Änderung meldet (oder 30 s vergehen). */
     private fun langesWarten(sid: String) {
         val fehlgeschlagen = ArrayList<String>()
-        for (id in beobachten) {
+        for (id in alleBeobachten) {
             val a = anfrage("/v1/state/$id/subscribe?sid=$sid&method=polling", 10_000)
             if (a.code != 200) fehlgeschlagen.add(id)
         }
@@ -162,7 +170,7 @@ class IoBrokerVerbindung(
         verbunden = true
         status("verbunden (Rückfall: Abfrage jede Sekunde)")
         while (laufen) {
-            for (id in beobachten) {
+            for (id in alleBeobachten) {
                 val a = anfrage("/v1/state/$id", 5_000)
                 if (a.code == 404) continue // Datenpunkt gibt es (noch) nicht
                 if (a.code != 200) throw IOException("Abfrage von $id antwortet mit ${a.code}")
@@ -191,7 +199,7 @@ class IoBrokerVerbindung(
     // ---------- Datenpunkte anlegen ----------
 
     private fun datenpunkteAnlegen() {
-        anlegen(ORDNER, "folder", JSONObject().put("name", "Wandtablet Kiosk"))
+        anlegen(ORDNER, "folder", JSONObject().put("name", "Wandtablet Kiosk (${ORDNER.substringAfterLast('.')})"))
         anlegen("$ORDNER.befehl", "channel", JSONObject().put("name", "Befehle an das Tablet"))
 
         zustand("akku", "Akkustand", "number", "value.battery", unit = "%")

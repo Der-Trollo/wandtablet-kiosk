@@ -169,11 +169,18 @@ class MainActivity : Activity() {
                 super.onPageFinished(view, url)
                 if (!fehlerAktiv) {
                     hinweis.visibility = View.GONE
+                    seiteAnpassen()
                     webglDiagnose()
                 }
             }
 
             // Seite konnte nicht geladen werden (z. B. ioBroker nicht erreichbar)
+            // So früh wie möglich anpassen, damit die Seite nicht erst groß erscheint
+            override fun onPageCommitVisible(view: WebView, url: String?) {
+                super.onPageCommitVisible(view, url)
+                seiteAnpassen()
+            }
+
             override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
                 if (request.isForMainFrame) ladefehler(error.description?.toString() ?: "unbekannter Fehler")
             }
@@ -292,6 +299,7 @@ class MainActivity : Activity() {
     /** Einstellungen übernehmen (beim Start und nach dem Zurückkommen aus den Einstellungen). */
     private fun einstellungenAnwenden() {
         rahmen.eingeschaltet = einst.pullRefresh
+        seiteAnpassen()
         if (einst.visUrl != geladeneUrl) {
             geladeneUrl = einst.visUrl
             fehlerAktiv = false
@@ -465,7 +473,7 @@ class MainActivity : Activity() {
 
     /** Verbindung starten, beenden oder neu aufbauen, je nach Einstellungen. */
     private fun verbindungAnpassen() {
-        val schluessel = "${einst.iobrokerAktiv}|${einst.iobrokerUrl}|${einst.bwmAktiv}|${einst.bwmId}"
+        val schluessel = "${einst.iobrokerAktiv}|${einst.iobrokerUrl}|${einst.iobrokerOrdner}|${einst.bwmAktiv}|${einst.bwmId}"
         if (schluessel == iobSchluessel && (iob != null || !einst.iobrokerAktiv)) return
         iobSchluessel = schluessel
         iob?.stop()
@@ -475,11 +483,12 @@ class MainActivity : Activity() {
             status.iobroker = "ausgeschaltet"
             return
         }
-        val beobachten = ArrayList(IoBrokerVerbindung.BEFEHLE)
+        val beobachten = ArrayList<String>()
         if (einst.bwmAktiv && einst.bwmId.isNotBlank()) beobachten.add(einst.bwmId)
         status.iobroker = "verbinde …"
         iob = IoBrokerVerbindung(
             einst.iobrokerUrl,
+            einst.iobrokerOrdner,
             beobachten,
             beiAenderung = { id, wert, ack -> ioBrokerAenderung(id, wert, ack) },
             beiStatus = { text ->
@@ -500,22 +509,22 @@ class MainActivity : Activity() {
         }
         if (ack) return // nur Befehle (ack=false) ausführen
         when (id) {
-            IoBrokerVerbindung.BEFEHL_NEU_LADEN -> {
+            verbindung.BEFEHL_NEU_LADEN -> {
                 neuLaden()
                 verbindung.quittieren(id, wert)
             }
-            IoBrokerVerbindung.BEFEHL_AUFWECKEN -> {
+            verbindung.BEFEHL_AUFWECKEN -> {
                 aufwecken()
                 verbindung.quittieren(id, wert)
             }
-            IoBrokerVerbindung.BEFEHL_HELLIGKEIT -> {
+            verbindung.BEFEHL_HELLIGKEIT -> {
                 val h = (wert as? Number)?.toInt() ?: wert?.toString()?.toDoubleOrNull()?.toInt() ?: return
                 einst.helligkeit = h.coerceIn(0, 100)
                 if (modus == Modus.AUS) setzeModus(Modus.AUS, erzwingen = true)
                 verbindung.quittieren(id, einst.helligkeit)
                 melden()
             }
-            IoBrokerVerbindung.BEFEHL_SPRECHEN -> {
+            verbindung.BEFEHL_SPRECHEN -> {
                 val text = wert?.toString() ?: ""
                 if (text.isNotBlank()) sprechen(text)
                 verbindung.quittieren(id, wert)
@@ -667,6 +676,48 @@ class MainActivity : Activity() {
         } catch (_: Exception) {
             Toast.makeText(this, "Kein Browser gefunden", Toast.LENGTH_LONG).show()
         }
+    }
+
+    // ---------- An Bildschirm anpassen ----------
+
+    /**
+     * „Auf Seite anpassen“ wie beim Drucken: Die Seite ist für eine feste Größe gebaut (z. B. 1280 × 800).
+     * Passt der Bildschirm nicht dazu, wird sie so skaliert, dass sie komplett sichtbar ist.
+     * Technik: Die viewport-Angabe der Seite wird ersetzt – das skaliert sauber, auch Regler und Berührungen.
+     */
+    private fun seiteAnpassen() {
+        if (web.width == 0 || web.height == 0) {
+            web.post { if (web.width > 0) seiteAnpassen() }
+            return
+        }
+        val dichte = resources.displayMetrics.density
+        val bildBreite = web.width / dichte
+        val bildHoehe = web.height / dichte
+        val sw = einst.seiteBreite.coerceAtLeast(100)
+        val sh = einst.seiteHoehe.coerceAtLeast(100)
+        val faktor = minOf(bildBreite / sw, bildHoehe / sh)
+        val js: String
+        if (!einst.anpassen || kotlin.math.abs(faktor - 1f) < 0.02f) {
+            // Passt schon (z. B. SM-T700) oder ausgeschaltet: nichts verändern
+            web.settings.useWideViewPort = false
+            js = "(function(){var m=document.querySelector('meta[name=viewport][data-kiosk]');" +
+                "if(m){m.setAttribute('content',m.getAttribute('data-kiosk'));m.removeAttribute('data-kiosk');}})();"
+        } else {
+            web.settings.useWideViewPort = true
+            // Breite des Seitenausschnitts so wählen, dass Breite UND Höhe passen
+            val breite = maxOf(sw.toFloat(), sh * bildBreite / bildHoehe)
+            val f = bildBreite / breite
+            val inhalt = String.format(
+                java.util.Locale.US,
+                "width=%d, initial-scale=%.4f, minimum-scale=%.4f, maximum-scale=%.4f, user-scalable=no",
+                breite.toInt(), f, f, f
+            )
+            js = "(function(){var m=document.querySelector('meta[name=viewport]');" +
+                "if(!m){m=document.createElement('meta');m.name='viewport';document.head.appendChild(m);}" +
+                "if(!m.hasAttribute('data-kiosk'))m.setAttribute('data-kiosk',m.getAttribute('content')||'');" +
+                "m.setAttribute('content','$inhalt');})();"
+        }
+        web.evaluateJavascript(js, null)
     }
 
     // ---------- Laden und Neuladen ----------

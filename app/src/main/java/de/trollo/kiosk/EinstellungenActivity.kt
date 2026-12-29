@@ -44,6 +44,10 @@ class EinstellungenActivity : Activity() {
     private lateinit var iobrokerAktiv: Switch
     private lateinit var bwmAktiv: Switch
     private lateinit var bwmId: EditText
+    private lateinit var iobrokerOrdner: EditText
+    private lateinit var anpassen: Switch
+    private lateinit var seiteBreite: EditText
+    private lateinit var seiteHoehe: EditText
     private lateinit var pin: EditText
     private lateinit var pullRefresh: Switch
     private lateinit var helligkeit: SeekBar
@@ -82,7 +86,8 @@ class EinstellungenActivity : Activity() {
         iobrokerAktiv = schalter("Mit ioBroker verbinden (Meldungen + Befehle)", einst.iobrokerAktiv)
         iobrokerUrl = textFeld("Adresse ioBroker REST-API", einst.iobrokerUrl, InputType.TYPE_TEXT_VARIATION_URI)
         hinweis("Status: ${status.iobroker}")
-        hinweis("Datenpunkte: ${IoBrokerVerbindung.ORDNER}.* (werden automatisch angelegt)")
+        iobrokerOrdner = textFeld("Ordnername unter 0_userdata.0 (pro Tablet verschieden, z. B. Tablet_Kueche)", einst.iobrokerOrdner, InputType.TYPE_TEXT_VARIATION_NORMAL)
+        hinweis("Datenpunkte: ${IoBrokerVerbindung.ordnerPfad(einst.iobrokerOrdner)}.* (werden automatisch angelegt)")
         bwmAktiv = schalter("Bewegungsmelder weckt das Display", einst.bwmAktiv)
         bwmId = textFeld("Datenpunkt des Bewegungsmelders (true = Bewegung)", einst.bwmId, InputType.TYPE_TEXT_VARIATION_URI)
         hinweis("Solange Bewegung gemeldet wird, bleibt die VIS an. Danach läuft die Schoner-Zeit.")
@@ -91,6 +96,13 @@ class EinstellungenActivity : Activity() {
         ueberschrift("Zugang")
         pin = textFeld("PIN für die Einstellungen (mind. 4 Ziffern)", einst.pin, InputType.TYPE_NUMBER_VARIATION_PASSWORD, nurZahlen = true)
         hinweis("Öffnen: Finger an den linken Bildschirmrand legen und weit nach rechts ziehen.")
+
+        // --- Anzeige ---
+        ueberschrift("An Bildschirm anpassen")
+        anpassen = schalter("Seite automatisch einpassen (wie „auf Seite“ beim Drucken)", einst.anpassen)
+        seiteBreite = textFeld("Seite gebaut für Breite (Browser-Pixel)", einst.seiteBreite.toString(), 0, nurZahlen = true)
+        seiteHoehe = textFeld("Seite gebaut für Höhe (Browser-Pixel)", einst.seiteHoehe.toString(), 0, nurZahlen = true)
+        hinweis("Passt der Bildschirm genau zu dieser Größe, bleibt alles bei 100 %. Sonst wird die Seite verkleinert oder vergrößert, bis sie komplett sichtbar ist.")
 
         // --- Bedienung ---
         ueberschrift("Bedienung")
@@ -164,6 +176,16 @@ class EinstellungenActivity : Activity() {
         einst.iobrokerAktiv = iobrokerAktiv.isChecked
         einst.bwmAktiv = bwmAktiv.isChecked
         einst.bwmId = bwmId.text.toString().trim()
+        einst.iobrokerOrdner = IoBrokerVerbindung.ordnerSaeubern(iobrokerOrdner.text.toString())
+        val b = seiteBreite.text.toString().toIntOrNull()
+        val h = seiteHoehe.text.toString().toIntOrNull()
+        if (b == null || h == null || b < 100 || h < 100) {
+            meldung("Bitte Breite und Höhe der Seite als Zahl ab 100 eintragen.")
+            return false
+        }
+        einst.anpassen = anpassen.isChecked
+        einst.seiteBreite = b
+        einst.seiteHoehe = h
         einst.pin = neuePin
         einst.pullRefresh = pullRefresh.isChecked
         einst.helligkeit = helligkeit.progress

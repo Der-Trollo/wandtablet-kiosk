@@ -30,6 +30,22 @@ class Einstellungen(context: Context) {
         get() = p.getString(BWM_ID, STANDARD_BWM) ?: STANDARD_BWM
         set(v) = p.edit().putString(BWM_ID, v).apply()
 
+    /** Ordnername in ioBroker unter 0_userdata.0 (pro Tablet verschieden, z. B. Tablet_Kueche) */
+    var iobrokerOrdner: String
+        get() = p.getString(IOBROKER_ORDNER, "Tablet") ?: "Tablet"
+        set(v) = p.edit().putString(IOBROKER_ORDNER, v).apply()
+
+    // An Bildschirm anpassen („auf Seite“ wie beim Drucken)
+    var anpassen: Boolean
+        get() = p.getBoolean(ANPASSEN, true)
+        set(v) = p.edit().putBoolean(ANPASSEN, v).apply()
+    var seiteBreite: Int
+        get() = p.getInt(SEITE_BREITE, 1280)
+        set(v) = p.edit().putInt(SEITE_BREITE, v).apply()
+    var seiteHoehe: Int
+        get() = p.getInt(SEITE_HOEHE, 800)
+        set(v) = p.edit().putInt(SEITE_HOEHE, v).apply()
+
     // Zugang
     var pin: String
         get() = p.getString(PIN, STANDARD_PIN) ?: STANDARD_PIN
@@ -122,6 +138,10 @@ class Einstellungen(context: Context) {
         private const val IOBROKER_AKTIV = "iobroker_aktiv"
         private const val BWM_AKTIV = "bwm_aktiv"
         private const val BWM_ID = "bwm_id"
+        private const val IOBROKER_ORDNER = "iobroker_ordner"
+        private const val ANPASSEN = "anpassen"
+        private const val SEITE_BREITE = "seite_breite"
+        private const val SEITE_HOEHE = "seite_hoehe"
         private const val PULL_REFRESH = "pull_refresh"
         private const val HELLIGKEIT = "helligkeit"
         private const val SCHONER_AKTIV = "schoner_aktiv"
@@ -133,7 +153,7 @@ class Einstellungen(context: Context) {
         private const val UPDATE_PRUEFUNG = "update_pruefung"
 
         private val ALLE_SCHLUESSEL = setOf(
-            VIS_URL, IOBROKER_URL, IOBROKER_AKTIV, BWM_AKTIV, BWM_ID, PIN, PULL_REFRESH, HELLIGKEIT,
+            VIS_URL, IOBROKER_URL, IOBROKER_AKTIV, BWM_AKTIV, BWM_ID, IOBROKER_ORDNER, ANPASSEN, SEITE_BREITE, SEITE_HOEHE, PIN, PULL_REFRESH, HELLIGKEIT,
             SCHONER_AKTIV, SCHONER_MINUTEN, SCHONER_HELLIGKEIT,
             NACHT_AKTIV, NACHT_VON, NACHT_BIS, UPDATE_PRUEFUNG
         )
