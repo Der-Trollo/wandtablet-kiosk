@@ -5,9 +5,11 @@ import android.app.Activity
 import android.os.Bundle
 import android.view.View
 import android.view.WindowManager
+import android.webkit.WebChromeClient
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.Toast
 
 /**
  * Wandtablet Kiosk – Version 0.1
@@ -15,6 +17,8 @@ import android.webkit.WebViewClient
  * Kann bisher:
  *  - VIS-Seite im Vollbild anzeigen (ohne Status- und Navigationsleiste)
  *  - Bildschirm bleibt dauerhaft an
+ *  - Hardware-Beschleunigung für WebGL (z. B. Panorama-Ansichten)
+ *  - Diagnose beim Start: zeigt kurz an, ob WebGL verfügbar ist
  *
  * Kommt in den nächsten Schritten (siehe Roadmap):
  *  - Autostart, Auto-Reload, Einstellungen mit PIN, Dimmen, ioBroker-Anbindung …
@@ -27,6 +31,7 @@ class MainActivity : Activity() {
     }
 
     private lateinit var web: WebView
+    private var diagnoseGezeigt = false
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -34,8 +39,16 @@ class MainActivity : Activity() {
 
         // Bildschirm nie automatisch ausschalten
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        // Fenster ausdrücklich hardwarebeschleunigt (Voraussetzung für WebGL)
+        window.setFlags(
+            WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
+            WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED
+        )
 
         web = WebView(this)
+        // WebView auf der Grafikkarte zeichnen lassen (wie Fully)
+        web.setLayerType(View.LAYER_TYPE_HARDWARE, null)
+
         web.settings.apply {
             javaScriptEnabled = true
             domStorageEnabled = true
@@ -43,8 +56,16 @@ class MainActivity : Activity() {
             mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
             cacheMode = WebSettings.LOAD_DEFAULT
         }
+
         // Alle Links in der App öffnen, nicht im externen Browser
-        web.webViewClient = WebViewClient()
+        web.webViewClient = object : WebViewClient() {
+            override fun onPageFinished(view: WebView, url: String?) {
+                super.onPageFinished(view, url)
+                webglDiagnose()
+            }
+        }
+        // Wird von vielen Web-Funktionen benötigt (Vollbild-Video, Konsole, Fortschritt …)
+        web.webChromeClient = WebChromeClient()
 
         setContentView(web)
         vollbild()
@@ -53,6 +74,28 @@ class MainActivity : Activity() {
             web.restoreState(savedInstanceState)
         } else {
             web.loadUrl(START_URL)
+        }
+    }
+
+    /** Prüft einmal nach dem ersten Laden, ob WebGL verfügbar ist, und zeigt das kurz an. */
+    private fun webglDiagnose() {
+        if (diagnoseGezeigt) return
+        diagnoseGezeigt = true
+        val js = """
+            (function() {
+              try {
+                var c = document.createElement('canvas');
+                var gl = c.getContext('webgl') || c.getContext('experimental-webgl');
+                if (!gl) return 'WebGL: NEIN';
+                var info = gl.getExtension('WEBGL_debug_renderer_info');
+                var gpu = info ? gl.getParameter(info.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER);
+                return 'WebGL: JA (' + gpu + ')';
+              } catch (e) { return 'WebGL: Fehler ' + e; }
+            })();
+        """.trimIndent()
+        web.evaluateJavascript(js) { ergebnis ->
+            val text = ergebnis?.trim('"') ?: "WebGL: unbekannt"
+            Toast.makeText(this, text, Toast.LENGTH_LONG).show()
         }
     }
 

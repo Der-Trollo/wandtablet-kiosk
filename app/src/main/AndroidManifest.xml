@@ -9,6 +9,7 @@
         android:label="Wandtablet Kiosk"
         android:icon="@android:drawable/ic_menu_view"
         android:usesCleartextTraffic="true"
+        android:hardwareAccelerated="true"
         android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen">
 
         <activity
