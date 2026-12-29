@@ -37,6 +37,7 @@ import android.widget.Toast
  *  - Autostart nach dem Hochfahren (BootReceiver)
  *  - Auto-Reload: bei Ladefehler alle 10 Sekunden neuer Versuch, nach WLAN-Rückkehr neu laden
  *  - Watchdog: nach einem Absturz startet die App von selbst neu
+ *  - Pull-to-Refresh: vom oberen Rand weit nach unten wischen = neu laden
  */
 class MainActivity : Activity() {
 
@@ -119,7 +120,7 @@ class MainActivity : Activity() {
             setOnClickListener { neuLaden() } // Antippen = sofort neu versuchen
         }
 
-        val rahmen = FrameLayout(this)
+        val rahmen = PullRefreshRahmen(this) { neuLaden() }
         val voll = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         rahmen.addView(web, voll)
         rahmen.addView(hinweis, voll)
