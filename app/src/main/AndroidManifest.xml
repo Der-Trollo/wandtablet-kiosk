@@ -25,6 +25,14 @@
             </intent-filter>
         </activity>
 
+        <!-- Einstellungen: nur über Geste + PIN erreichbar -->
+        <activity
+            android:name=".EinstellungenActivity"
+            android:exported="false"
+            android:label="Einstellungen"
+            android:theme="@android:style/Theme.Material.Light.DarkActionBar"
+            android:windowSoftInputMode="adjustResize" />
+
         <!-- Autostart: wird vom System nach dem Hochfahren aufgerufen -->
         <receiver
             android:name=".BootReceiver"

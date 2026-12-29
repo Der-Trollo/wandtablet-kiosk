@@ -19,6 +19,9 @@ class PullRefreshRahmen(
     private val beimNeuladen: () -> Unit
 ) : FrameLayout(context) {
 
+    /** Kann in den Einstellungen abgeschaltet werden. */
+    var eingeschaltet = true
+
     private var startX = 0f
     private var startY = 0f
     private var verfolgen = false
@@ -42,6 +45,7 @@ class PullRefreshRahmen(
     private val ausloesen get() = height / 4f     // ab hier wird beim Loslassen neu geladen
 
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        if (!eingeschaltet && !aktiv) return super.dispatchTouchEvent(ev)
         when (ev.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 startX = ev.x

@@ -2,16 +2,22 @@ package de.trollo.kiosk
 
 import android.annotation.SuppressLint
 import android.app.Activity
+import android.app.AlertDialog
 import android.content.Context
+import android.content.Intent
 import android.graphics.Color
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
+import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
+import android.text.InputType
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
@@ -22,35 +28,53 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.EditText
 import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.TextClock
 import android.widget.TextView
 import android.widget.Toast
+import java.util.Calendar
+import kotlin.random.Random
 
 /**
  * Wandtablet Kiosk – Version 0.1
  *
  * Kann bisher:
  *  - VIS-Seite im Vollbild anzeigen (ohne Status- und Navigationsleiste)
- *  - Bildschirm bleibt dauerhaft an
- *  - Hardware-Beschleunigung für WebGL (z. B. Panorama-Ansichten)
- *  - Diagnose beim Start: zeigt kurz an, ob WebGL verfügbar ist
- *  - Autostart nach dem Hochfahren (BootReceiver)
+ *  - Bildschirm bleibt dauerhaft an, Hardware-Beschleunigung für WebGL
+ *  - Autostart nach dem Hochfahren (BootReceiver), Watchdog nach Absturz
  *  - Auto-Reload: bei Ladefehler alle 10 Sekunden neuer Versuch, nach WLAN-Rückkehr neu laden
- *  - Watchdog: nach einem Absturz startet die App von selbst neu
- *  - Pull-to-Refresh: vom oberen Rand weit nach unten wischen = neu laden
+ *  - Pull-to-Refresh: vom oberen Rand weit nach unten wischen = neu laden (abschaltbar)
+ *  - Einstellungen: 5× in die linke obere Ecke tippen + PIN
+ *  - Helligkeit, Bildschirmschoner mit wandernder Uhr, Zeitplan (nachts schwarz)
+ *  - Tägliche Update-Prüfung mit Hinweis
  */
 class MainActivity : Activity() {
 
     companion object {
-        // Vorläufig fest eingetragen. Ab Phase 3 in den Einstellungen änderbar.
-        const val START_URL = "http://192.168.1.80:8082/vis-2/index.html?Trollos%20Home#Home"
         private const val NEUER_VERSUCH_MS = 10_000L
         private const val NETZ_WARTEZEIT_MS = 2_000L
+        private const val TAKT_MS = 10_000L
+        private const val UHR_WANDERN_MS = 60_000L
+        private const val UPDATE_ABSTAND_MS = 24L * 60 * 60 * 1000
+        private const val ECK_TIPPS = 5
+        private const val ECK_ZEITFENSTER_MS = 3_000L
     }
 
+    private enum class Modus { AUS, UHR, SCHWARZ }
+
+    private lateinit var einst: Einstellungen
+    private lateinit var status: Status
+
     private lateinit var web: WebView
+    private lateinit var rahmen: PullRefreshRahmen
     private lateinit var hinweis: TextView
-    private var diagnoseGezeigt = false
+    private lateinit var schoner: FrameLayout
+    private lateinit var uhrBox: LinearLayout
+    private lateinit var updateLeiste: TextView
+    private var diagnoseGemacht = false
+    private var geladeneUrl = ""
 
     private val handler = Handler(Looper.getMainLooper())
     private var fehlerAktiv = false
@@ -58,12 +82,32 @@ class MainActivity : Activity() {
     private var netzCallback: ConnectivityManager.NetworkCallback? = null
     private val neuerVersuch = Runnable { neuLaden() }
 
+    // Bildschirmschoner / Zeitplan
+    private var modus = Modus.AUS
+    private var letzteBeruehrung = SystemClock.elapsedRealtime()
+    private var uhrZuletztBewegt = 0L
+    private var beruehrungSchlucken = false
+    private val takt = object : Runnable {
+        override fun run() {
+            pruefeSchoner()
+            pruefeUpdate()
+            handler.postDelayed(this, TAKT_MS)
+        }
+    }
+
+    // Versteckte Geste für die Einstellungen
+    private var eckTipps = 0
+    private var ersterEckTipp = 0L
+
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
         // Nach einem Absturz automatisch neu starten
         Watchdog.einrichten(this)
+
+        einst = Einstellungen(this)
+        status = Status(this)
 
         // Bildschirm nie automatisch ausschalten
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -120,21 +164,244 @@ class MainActivity : Activity() {
             setOnClickListener { neuLaden() } // Antippen = sofort neu versuchen
         }
 
-        val rahmen = PullRefreshRahmen(this) { neuLaden() }
+        // Hinweis-Leiste unten, wenn es eine neue Version gibt
+        updateLeiste = TextView(this).apply {
+            setBackgroundColor(Color.argb(230, 25, 90, 160))
+            setTextColor(Color.WHITE)
+            textSize = 18f
+            gravity = Gravity.CENTER
+            setPadding(30, 20, 30, 20)
+            visibility = View.GONE
+            setOnClickListener { updateHerunterladen() }
+        }
+
+        // Bildschirmschoner: schwarzer Hintergrund mit Uhr und Datum
+        schoner = FrameLayout(this).apply {
+            setBackgroundColor(Color.BLACK)
+            visibility = View.GONE
+        }
+        uhrBox = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+        }
+        uhrBox.addView(TextClock(this).apply {
+            format24Hour = "HH:mm"
+            format12Hour = "HH:mm"
+            textSize = 110f
+            setTextColor(Color.rgb(200, 200, 200))
+        })
+        uhrBox.addView(TextClock(this).apply {
+            format24Hour = "EEEE, d. MMMM yyyy"
+            format12Hour = "EEEE, d. MMMM yyyy"
+            textSize = 28f
+            setTextColor(Color.rgb(150, 150, 150))
+        })
+        schoner.addView(uhrBox, FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER
+        ))
+
+        rahmen = PullRefreshRahmen(this) { neuLaden() }
         val voll = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         rahmen.addView(web, voll)
         rahmen.addView(hinweis, voll)
+        rahmen.addView(updateLeiste, FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM
+        ))
+        rahmen.addView(schoner, voll)
         setContentView(rahmen)
         vollbild()
 
         netzUeberwachen()
 
+        geladeneUrl = einst.visUrl
         if (savedInstanceState != null) {
             web.restoreState(savedInstanceState)
         } else {
-            web.loadUrl(START_URL)
+            web.loadUrl(geladeneUrl)
         }
     }
+
+    override fun onResume() {
+        super.onResume()
+        einstellungenAnwenden()
+        handler.removeCallbacks(takt)
+        handler.postDelayed(takt, TAKT_MS)
+    }
+
+    override fun onPause() {
+        handler.removeCallbacks(takt)
+        super.onPause()
+    }
+
+    /** Einstellungen übernehmen (beim Start und nach dem Zurückkommen aus den Einstellungen). */
+    private fun einstellungenAnwenden() {
+        rahmen.eingeschaltet = einst.pullRefresh
+        if (einst.visUrl != geladeneUrl) {
+            geladeneUrl = einst.visUrl
+            fehlerAktiv = false
+            web.loadUrl(geladeneUrl)
+        }
+        letzteBeruehrung = SystemClock.elapsedRealtime()
+        setzeModus(Modus.AUS, erzwingen = true)
+        if (status.neueVersionUrl.isNotEmpty() && einst.updatePruefung) zeigeUpdateLeiste(status.neueVersion)
+        else updateLeiste.visibility = View.GONE
+        vollbild()
+    }
+
+    // ---------- Berührungen: Schoner wecken, versteckte Geste ----------
+
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        if (ev.actionMasked == MotionEvent.ACTION_DOWN) {
+            letzteBeruehrung = SystemClock.elapsedRealtime()
+            if (modus != Modus.AUS) {
+                // Erste Berührung weckt nur auf und wird nicht an die VIS weitergegeben
+                setzeModus(Modus.AUS)
+                beruehrungSchlucken = true
+                return true
+            }
+            eckTippPruefen(ev)
+        }
+        if (beruehrungSchlucken) {
+            if (ev.actionMasked == MotionEvent.ACTION_UP || ev.actionMasked == MotionEvent.ACTION_CANCEL) {
+                beruehrungSchlucken = false
+            }
+            return true
+        }
+        return super.dispatchTouchEvent(ev)
+    }
+
+    /** 5× schnell in die linke obere Ecke tippen → PIN-Abfrage. */
+    private fun eckTippPruefen(ev: MotionEvent) {
+        val ecke = resources.displayMetrics.density * 90
+        if (ev.x > ecke || ev.y > ecke) {
+            eckTipps = 0
+            return
+        }
+        val jetzt = SystemClock.elapsedRealtime()
+        if (eckTipps == 0 || jetzt - ersterEckTipp > ECK_ZEITFENSTER_MS) {
+            eckTipps = 0
+            ersterEckTipp = jetzt
+        }
+        eckTipps++
+        if (eckTipps >= ECK_TIPPS) {
+            eckTipps = 0
+            pinAbfragen()
+        }
+    }
+
+    private fun pinAbfragen() {
+        val feld = EditText(this).apply {
+            inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD
+            hint = "PIN"
+            gravity = Gravity.CENTER
+            textSize = 24f
+        }
+        val dialog = AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+            .setTitle("Einstellungen")
+            .setMessage("Bitte PIN eingeben")
+            .setView(feld)
+            .setPositiveButton("OK") { _, _ ->
+                if (feld.text.toString() == einst.pin) {
+                    startActivity(Intent(this, EinstellungenActivity::class.java))
+                } else {
+                    Toast.makeText(this, "Falsche PIN", Toast.LENGTH_SHORT).show()
+                }
+            }
+            .setNegativeButton("Abbrechen", null)
+            .setOnDismissListener { vollbild() }
+            .create()
+        dialog.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE)
+        dialog.show()
+    }
+
+    // ---------- Bildschirmschoner und Zeitplan ----------
+
+    private fun pruefeSchoner() {
+        val inaktivMs = SystemClock.elapsedRealtime() - letzteBeruehrung
+        val grenzeMs = einst.schonerMinuten * 60_000L
+        val jetzt = Calendar.getInstance()
+        val nacht = einst.istNacht(jetzt.get(Calendar.HOUR_OF_DAY) * 60 + jetzt.get(Calendar.MINUTE))
+
+        val soll = when {
+            inaktivMs < grenzeMs -> Modus.AUS
+            nacht -> Modus.SCHWARZ
+            einst.schonerAktiv -> Modus.UHR
+            else -> Modus.AUS
+        }
+        setzeModus(soll)
+
+        // Uhr regelmäßig verschieben (gegen Einbrennen beim AMOLED-Display)
+        if (modus == Modus.UHR && SystemClock.elapsedRealtime() - uhrZuletztBewegt > UHR_WANDERN_MS) {
+            uhrWandern()
+        }
+    }
+
+    private fun setzeModus(neu: Modus, erzwingen: Boolean = false) {
+        if (neu == modus && !erzwingen) return
+        modus = neu
+        when (neu) {
+            Modus.AUS -> {
+                schoner.visibility = View.GONE
+                helligkeitSetzen(if (einst.helligkeit == 0) -1f else einst.helligkeit / 100f)
+            }
+            Modus.UHR -> {
+                uhrBox.visibility = View.VISIBLE
+                schoner.visibility = View.VISIBLE
+                schoner.bringToFront()
+                uhrWandern()
+                helligkeitSetzen((einst.schonerHelligkeit / 100f).coerceAtLeast(0.01f))
+            }
+            Modus.SCHWARZ -> {
+                uhrBox.visibility = View.GONE
+                schoner.visibility = View.VISIBLE
+                schoner.bringToFront()
+                helligkeitSetzen(0.01f)
+            }
+        }
+    }
+
+    private fun uhrWandern() {
+        uhrZuletztBewegt = SystemClock.elapsedRealtime()
+        val freiX = ((schoner.width - uhrBox.width) / 2f * 0.8f).coerceAtLeast(0f)
+        val freiY = ((schoner.height - uhrBox.height) / 2f * 0.8f).coerceAtLeast(0f)
+        uhrBox.translationX = if (freiX > 0) Random.nextFloat() * 2 * freiX - freiX else 0f
+        uhrBox.translationY = if (freiY > 0) Random.nextFloat() * 2 * freiY - freiY else 0f
+    }
+
+    /** Helligkeit nur für dieses Fenster setzen. -1 = Systemeinstellung. */
+    private fun helligkeitSetzen(wert: Float) {
+        val lp = window.attributes
+        lp.screenBrightness = if (wert < 0) WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE else wert.coerceIn(0.01f, 1f)
+        window.attributes = lp
+    }
+
+    // ---------- Updates ----------
+
+    private fun pruefeUpdate() {
+        if (!einst.updatePruefung) return
+        if (System.currentTimeMillis() - status.updateZuletzt < UPDATE_ABSTAND_MS) return
+        UpdatePruefer.pruefen(this) { ergebnis ->
+            if (ergebnis.neueVersion != null) zeigeUpdateLeiste(ergebnis.neueVersion)
+        }
+    }
+
+    private fun zeigeUpdateLeiste(version: String) {
+        updateLeiste.text = "Neue Version $version verfügbar – hier antippen zum Herunterladen"
+        updateLeiste.visibility = View.VISIBLE
+    }
+
+    private fun updateHerunterladen() {
+        val url = status.neueVersionUrl
+        updateLeiste.visibility = View.GONE
+        if (url.isEmpty()) return
+        try {
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+        } catch (_: Exception) {
+            Toast.makeText(this, "Kein Browser gefunden", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    // ---------- Laden und Neuladen ----------
 
     /** Ladefehler: Hinweis zeigen und in 10 Sekunden neu versuchen. */
     private fun ladefehler(grund: String) {
@@ -146,12 +413,12 @@ class MainActivity : Activity() {
         handler.postDelayed(neuerVersuch, NEUER_VERSUCH_MS)
     }
 
-    /** Seite neu laden (nach Fehler oder wenn das WLAN wieder da ist). */
+    /** Seite neu laden (nach Fehler, per Wischen oder wenn das WLAN wieder da ist). */
     private fun neuLaden() {
         handler.removeCallbacks(neuerVersuch)
         fehlerAktiv = false
         val aktuell = web.url
-        if (aktuell.isNullOrEmpty() || !aktuell.startsWith("http")) web.loadUrl(START_URL) else web.reload()
+        if (aktuell.isNullOrEmpty() || !aktuell.startsWith("http")) web.loadUrl(geladeneUrl) else web.reload()
     }
 
     /** Merkt, wenn das WLAN weg war, und lädt neu, sobald es wieder da ist. */
@@ -184,27 +451,28 @@ class MainActivity : Activity() {
         }
     }
 
-    /** Prüft einmal nach dem ersten Laden, ob WebGL verfügbar ist, und zeigt das kurz an. */
+    /** Prüft einmal nach dem ersten Laden, ob WebGL verfügbar ist (Ergebnis steht auf der Info-Seite). */
     private fun webglDiagnose() {
-        if (diagnoseGezeigt) return
-        diagnoseGezeigt = true
+        if (diagnoseGemacht) return
+        diagnoseGemacht = true
         val js = """
             (function() {
               try {
                 var c = document.createElement('canvas');
                 var gl = c.getContext('webgl') || c.getContext('experimental-webgl');
-                if (!gl) return 'WebGL: NEIN';
+                if (!gl) return 'NEIN';
                 var info = gl.getExtension('WEBGL_debug_renderer_info');
                 var gpu = info ? gl.getParameter(info.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER);
-                return 'WebGL: JA (' + gpu + ')';
-              } catch (e) { return 'WebGL: Fehler ' + e; }
+                return 'JA (' + gpu + ')';
+              } catch (e) { return 'Fehler ' + e; }
             })();
         """.trimIndent()
         web.evaluateJavascript(js) { ergebnis ->
-            val text = ergebnis?.trim('"') ?: "WebGL: unbekannt"
-            Toast.makeText(this, text, Toast.LENGTH_LONG).show()
+            status.webgl = ergebnis?.trim('"') ?: "unbekannt"
         }
     }
+
+    // ---------- Vollbild und Lebenszyklus ----------
 
     /** Status- und Navigationsleiste ausblenden (Android 6 kompatibel). */
     @Suppress("DEPRECATION")
@@ -231,7 +499,12 @@ class MainActivity : Activity() {
 
     @Deprecated("Für Android 6 weiterhin nötig")
     override fun onBackPressed() {
-        // Zurück-Taste: innerhalb der VIS zurück, aber die App nie verlassen
+        // Zurück-Taste: Schoner beenden oder innerhalb der VIS zurück, aber die App nie verlassen
+        if (modus != Modus.AUS) {
+            letzteBeruehrung = SystemClock.elapsedRealtime()
+            setzeModus(Modus.AUS)
+            return
+        }
         if (web.canGoBack()) web.goBack()
     }
 
