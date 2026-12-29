@@ -52,6 +52,8 @@ object UpdatePruefer {
 
     private fun abfragen(app: Context): Ergebnis {
         val verbindung = URL(API).openConnection() as HttpsURLConnection
+        // Android 6 kennt das Stammzertifikat von GitHub nicht → zusätzliche Stammzertifikate
+        verbindung.sslSocketFactory = ZusatzZertifikate.fabrik(app)
         verbindung.connectTimeout = 15_000
         verbindung.readTimeout = 15_000
         verbindung.setRequestProperty("User-Agent", "wandtablet-kiosk")

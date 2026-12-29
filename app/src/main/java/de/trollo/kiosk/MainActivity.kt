@@ -21,6 +21,7 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
+import android.view.animation.LinearInterpolator
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
@@ -35,6 +36,7 @@ import android.widget.TextClock
 import android.widget.TextView
 import android.widget.Toast
 import java.util.Calendar
+import kotlin.math.abs
 import kotlin.random.Random
 
 /**
@@ -46,7 +48,7 @@ import kotlin.random.Random
  *  - Autostart nach dem Hochfahren (BootReceiver), Watchdog nach Absturz
  *  - Auto-Reload: bei Ladefehler alle 10 Sekunden neuer Versuch, nach WLAN-Rückkehr neu laden
  *  - Pull-to-Refresh: vom oberen Rand weit nach unten wischen = neu laden (abschaltbar)
- *  - Einstellungen: 5× in die linke obere Ecke tippen + PIN
+ *  - Einstellungen: vom linken Rand nach rechts wischen + PIN
  *  - Helligkeit, Bildschirmschoner mit wandernder Uhr, Zeitplan (nachts schwarz)
  *  - Tägliche Update-Prüfung mit Hinweis
  */
@@ -58,8 +60,6 @@ class MainActivity : Activity() {
         private const val TAKT_MS = 10_000L
         private const val UHR_WANDERN_MS = 60_000L
         private const val UPDATE_ABSTAND_MS = 24L * 60 * 60 * 1000
-        private const val ECK_TIPPS = 5
-        private const val ECK_ZEITFENSTER_MS = 3_000L
     }
 
     private enum class Modus { AUS, UHR, SCHWARZ }
@@ -95,9 +95,11 @@ class MainActivity : Activity() {
         }
     }
 
-    // Versteckte Geste für die Einstellungen
-    private var eckTipps = 0
-    private var ersterEckTipp = 0L
+    // Versteckte Geste für die Einstellungen: vom linken Rand nach rechts wischen
+    private var randStartX = 0f
+    private var randStartY = 0f
+    private var randVerfolgen = false
+    private var randAktiv = false
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -251,6 +253,7 @@ class MainActivity : Activity() {
     // ---------- Berührungen: Schoner wecken, versteckte Geste ----------
 
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        val dichte = resources.displayMetrics.density
         if (ev.actionMasked == MotionEvent.ACTION_DOWN) {
             letzteBeruehrung = SystemClock.elapsedRealtime()
             if (modus != Modus.AUS) {
@@ -259,7 +262,11 @@ class MainActivity : Activity() {
                 beruehrungSchlucken = true
                 return true
             }
-            eckTippPruefen(ev)
+            // Beginnt die Berührung ganz am linken Rand? Dann könnte es die Geste sein.
+            randStartX = ev.x
+            randStartY = ev.y
+            randVerfolgen = ev.x < dichte * 30
+            randAktiv = false
         }
         if (beruehrungSchlucken) {
             if (ev.actionMasked == MotionEvent.ACTION_UP || ev.actionMasked == MotionEvent.ACTION_CANCEL) {
@@ -267,26 +274,37 @@ class MainActivity : Activity() {
             }
             return true
         }
-        return super.dispatchTouchEvent(ev)
-    }
 
-    /** 5× schnell in die linke obere Ecke tippen → PIN-Abfrage. */
-    private fun eckTippPruefen(ev: MotionEvent) {
-        val ecke = resources.displayMetrics.density * 90
-        if (ev.x > ecke || ev.y > ecke) {
-            eckTipps = 0
-            return
+        // Geste: vom linken Rand weit nach rechts wischen → PIN-Abfrage
+        if (randVerfolgen && !randAktiv && ev.actionMasked == MotionEvent.ACTION_MOVE) {
+            val dx = ev.x - randStartX
+            val dy = abs(ev.y - randStartY)
+            if (dx < -dichte * 10 || (dy > dichte * 40 && dy > dx)) {
+                randVerfolgen = false // nach links oder nach oben/unten gewischt
+            } else if (dx > dichte * 40 && dy < dx / 2) {
+                randAktiv = true
+                // Der Webseite mitteilen, dass die Berührung abgebrochen ist
+                val abbruch = MotionEvent.obtain(ev)
+                abbruch.action = MotionEvent.ACTION_CANCEL
+                super.dispatchTouchEvent(abbruch)
+                abbruch.recycle()
+            }
         }
-        val jetzt = SystemClock.elapsedRealtime()
-        if (eckTipps == 0 || jetzt - ersterEckTipp > ECK_ZEITFENSTER_MS) {
-            eckTipps = 0
-            ersterEckTipp = jetzt
+        if (randAktiv) {
+            when (ev.actionMasked) {
+                MotionEvent.ACTION_UP -> {
+                    randAktiv = false
+                    randVerfolgen = false
+                    if (ev.x - randStartX > rahmen.width / 5f) pinAbfragen()
+                }
+                MotionEvent.ACTION_CANCEL -> {
+                    randAktiv = false
+                    randVerfolgen = false
+                }
+            }
+            return true
         }
-        eckTipps++
-        if (eckTipps >= ECK_TIPPS) {
-            eckTipps = 0
-            pinAbfragen()
-        }
+        return super.dispatchTouchEvent(ev)
     }
 
     private fun pinAbfragen() {
@@ -330,8 +348,8 @@ class MainActivity : Activity() {
         }
         setzeModus(soll)
 
-        // Uhr regelmäßig verschieben (gegen Einbrennen beim AMOLED-Display)
-        if (modus == Modus.UHR && SystemClock.elapsedRealtime() - uhrZuletztBewegt > UHR_WANDERN_MS) {
+        // Uhr ständig weiterwandern lassen (gegen Einbrennen beim AMOLED-Display)
+        if (modus == Modus.UHR && SystemClock.elapsedRealtime() - uhrZuletztBewegt >= UHR_WANDERN_MS - 1_000L) {
             uhrWandern()
         }
     }
@@ -348,7 +366,13 @@ class MainActivity : Activity() {
                 uhrBox.visibility = View.VISIBLE
                 schoner.visibility = View.VISIBLE
                 schoner.bringToFront()
-                uhrWandern()
+                // Nach dem Einblenden zufällig platzieren und sofort losschweben
+                uhrBox.post {
+                    if (modus == Modus.UHR) {
+                        uhrWandern(sofort = true)
+                        uhrWandern()
+                    }
+                }
                 helligkeitSetzen((einst.schonerHelligkeit / 100f).coerceAtLeast(0.01f))
             }
             Modus.SCHWARZ -> {
@@ -360,12 +384,29 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun uhrWandern() {
+    /**
+     * Uhr zu einem neuen Zufallsziel bewegen. Die Bewegung dauert eine Minute,
+     * danach kommt das nächste Ziel – die Uhr ist also ständig langsam unterwegs.
+     */
+    private fun uhrWandern(sofort: Boolean = false) {
+        if (schoner.width == 0 || uhrBox.width == 0) return
         uhrZuletztBewegt = SystemClock.elapsedRealtime()
-        val freiX = ((schoner.width - uhrBox.width) / 2f * 0.8f).coerceAtLeast(0f)
-        val freiY = ((schoner.height - uhrBox.height) / 2f * 0.8f).coerceAtLeast(0f)
-        uhrBox.translationX = if (freiX > 0) Random.nextFloat() * 2 * freiX - freiX else 0f
-        uhrBox.translationY = if (freiY > 0) Random.nextFloat() * 2 * freiY - freiY else 0f
+        val freiX = ((schoner.width - uhrBox.width) / 2f * 0.9f).coerceAtLeast(0f)
+        val freiY = ((schoner.height - uhrBox.height) / 2f * 0.9f).coerceAtLeast(0f)
+        val zielX = if (freiX > 0) Random.nextFloat() * 2 * freiX - freiX else 0f
+        val zielY = if (freiY > 0) Random.nextFloat() * 2 * freiY - freiY else 0f
+        uhrBox.animate().cancel()
+        if (sofort) {
+            uhrBox.translationX = zielX
+            uhrBox.translationY = zielY
+        } else {
+            uhrBox.animate()
+                .translationX(zielX)
+                .translationY(zielY)
+                .setDuration(UHR_WANDERN_MS)
+                .setInterpolator(LinearInterpolator())
+                .start()
+        }
     }
 
     /** Helligkeit nur für dieses Fenster setzen. -1 = Systemeinstellung. */

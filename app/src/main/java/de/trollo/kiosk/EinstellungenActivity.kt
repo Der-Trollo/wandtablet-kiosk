@@ -78,7 +78,7 @@ class EinstellungenActivity : Activity() {
         // --- Zugang ---
         ueberschrift("Zugang")
         pin = textFeld("PIN für die Einstellungen (mind. 4 Ziffern)", einst.pin, InputType.TYPE_NUMBER_VARIATION_PASSWORD, nurZahlen = true)
-        hinweis("Öffnen: 5× schnell in die linke obere Ecke tippen.")
+        hinweis("Öffnen: Finger an den linken Bildschirmrand legen und weit nach rechts ziehen.")
 
         // --- Bedienung ---
         ueberschrift("Bedienung")
@@ -93,7 +93,7 @@ class EinstellungenActivity : Activity() {
         schonerAktiv = schalter("Uhr anzeigen, wenn niemand das Tablet bedient", einst.schonerAktiv)
         schonerMinuten = regler("Nach wie vielen Minuten ohne Berührung", 1, 60, einst.schonerMinuten, " min")
         schonerHelligkeit = regler("Helligkeit während der Uhr", 1, 100, einst.schonerHelligkeit, "%")
-        hinweis("Die Uhr wandert jede Minute ein Stück weiter, damit sich nichts ins Display einbrennt. Antippen = zurück zur VIS.")
+        hinweis("Die Uhr wandert langsam und ständig über den Bildschirm, damit sich nichts ins Display einbrennt. Antippen = zurück zur VIS.")
 
         // --- Zeitplan ---
         ueberschrift("Zeitplan (nachts dunkel)")
