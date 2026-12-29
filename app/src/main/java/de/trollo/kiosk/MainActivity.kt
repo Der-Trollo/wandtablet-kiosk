@@ -158,6 +158,8 @@ class MainActivity : Activity() {
         )
 
         web = WebView(this)
+        // Schwarz statt Weiß, solange noch nichts geladen ist
+        web.setBackgroundColor(Color.BLACK)
         // WebView auf der Grafikkarte zeichnen lassen (wie Fully)
         web.setLayerType(View.LAYER_TYPE_HARDWARE, null)
 
@@ -743,7 +745,8 @@ class MainActivity : Activity() {
             // Passt schon (z. B. SM-T700) oder ausgeschaltet: nichts verändern
             web.settings.useWideViewPort = false
             js = "(function(){var m=document.querySelector('meta[name=viewport][data-kiosk]');" +
-                "if(m){m.setAttribute('content',m.getAttribute('data-kiosk'));m.removeAttribute('data-kiosk');}})();"
+                "if(m){m.setAttribute('content',m.getAttribute('data-kiosk'));m.removeAttribute('data-kiosk');}" +
+                "var r=document.getElementById('kiosk-rand');if(r)r.remove();})();"
         } else {
             web.settings.useWideViewPort = true
             // Breite des Seitenausschnitts so wählen, dass Breite UND Höhe passen
@@ -757,7 +760,10 @@ class MainActivity : Activity() {
             js = "(function(){var m=document.querySelector('meta[name=viewport]');" +
                 "if(!m){m=document.createElement('meta');m.name='viewport';document.head.appendChild(m);}" +
                 "if(!m.hasAttribute('data-kiosk'))m.setAttribute('data-kiosk',m.getAttribute('content')||'');" +
-                "m.setAttribute('content','$inhalt');})();"
+                "m.setAttribute('content','$inhalt');" +
+                // Fläche außerhalb der VIS-Ansicht (sonst weiß) schwarz färben
+                "if(!document.getElementById('kiosk-rand')){var st=document.createElement('style');st.id='kiosk-rand';" +
+                "st.textContent='html,body{background:#000 !important;}';document.head.appendChild(st);}})();"
         }
         web.evaluateJavascript(js, null)
     }
