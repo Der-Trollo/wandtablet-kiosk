@@ -12,6 +12,7 @@ import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
 import android.net.Uri
+import android.net.wifi.WifiManager
 import android.os.BatteryManager
 import android.os.Bundle
 import android.os.Handler
@@ -122,6 +123,10 @@ class MainActivity : Activity() {
     private var iob: IoBrokerVerbindung? = null
     private var iobSchluessel = ""
     private var bewegung = false
+
+    // Hält CPU und WLAN wach, auch wenn das Display aus ist (für Meldungen und Bewegungsmelder)
+    private var cpuWach: PowerManager.WakeLock? = null
+    private var wlanWach: WifiManager.WifiLock? = null
 
     // Sprachausgabe
     private var tts: TextToSpeech? = null
@@ -254,6 +259,7 @@ class MainActivity : Activity() {
         vollbild()
 
         netzUeberwachen()
+        wachHalten()
         handler.postDelayed(meldeTakt, 5_000L)
 
         geladeneUrl = einst.visUrl
@@ -276,6 +282,31 @@ class MainActivity : Activity() {
         super.onPause()
         // Display ausgeschaltet? Dann „Aus“ melden
         handler.postDelayed({ if (!displayAn()) anzeigeMelden() }, 1_000L)
+    }
+
+    /**
+     * Ohne diese Sperren schläft Android bei ausgeschaltetem Display ein: Meldungen kämen nur
+     * unregelmäßig und der Bewegungsmelder könnte das Display nicht wecken.
+     * Für ein Wand-Tablet am Ladekabel ist der Mehrverbrauch unproblematisch.
+     */
+    @Suppress("DEPRECATION")
+    private fun wachHalten() {
+        try {
+            val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
+            cpuWach = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "wandtablet:wach").apply {
+                setReferenceCounted(false)
+                acquire()
+            }
+        } catch (_: Exception) {
+        }
+        try {
+            val wm = applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
+            wlanWach = wm.createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "wandtablet:wlan").apply {
+                setReferenceCounted(false)
+                acquire()
+            }
+        } catch (_: Exception) {
+        }
     }
 
     private fun displayAn(): Boolean =
@@ -430,6 +461,8 @@ class MainActivity : Activity() {
                 helligkeitSetzen(if (einst.helligkeit == 0) -1f else einst.helligkeit / 100f)
             }
             Modus.UHR -> {
+                uhrBox.animate().cancel()
+                uhrBox.alpha = 1f
                 uhrBox.visibility = View.VISIBLE
                 schonerEinblenden(warAus)
                 // Nach dem Einblenden zufällig platzieren und sofort losschweben
@@ -442,7 +475,16 @@ class MainActivity : Activity() {
                 helligkeitSetzen((einst.schonerHelligkeit / 100f).coerceAtLeast(0.01f))
             }
             Modus.SCHWARZ -> {
-                uhrBox.visibility = View.GONE
+                if (!warAus && uhrBox.visibility == View.VISIBLE) {
+                    // Von der Uhr kommend: Uhr sanft ausblenden
+                    uhrBox.animate().cancel()
+                    uhrBox.animate().alpha(0f).setDuration(SCHONER_EINBLENDEN_MS).withEndAction {
+                        if (modus == Modus.SCHWARZ) uhrBox.visibility = View.GONE
+                        uhrBox.alpha = 1f
+                    }.start()
+                } else {
+                    uhrBox.visibility = View.GONE
+                }
                 schonerEinblenden(warAus)
                 helligkeitSetzen(0.01f)
             }
@@ -831,6 +873,8 @@ class MainActivity : Activity() {
         handler.removeCallbacksAndMessages(null)
         iob?.stop()
         iob = null
+        try { cpuWach?.release() } catch (_: Exception) { }
+        try { wlanWach?.release() } catch (_: Exception) { }
         tts?.shutdown()
         tts = null
         netzCallback?.let {
