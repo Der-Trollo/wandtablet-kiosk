@@ -175,6 +175,16 @@ class Status(context: Context) {
     var tts: String
         get() = p.getString("tts", "noch nicht benutzt") ?: ""
         set(v) = p.edit().putString("tts", v).apply()
+    /** Gibt es laut letzter Prüfung eine Version, die neuer ist als die installierte? Sonst Hinweis löschen. */
+    fun updateOffen(installiert: String): Boolean {
+        if (neueVersion.isNotEmpty() && neueVersionUrl.isNotEmpty() && UpdatePruefer.istNeuer(neueVersion, installiert)) return true
+        if (neueVersion.isNotEmpty() || neueVersionUrl.isNotEmpty()) {
+            neueVersion = ""
+            neueVersionUrl = ""
+        }
+        return false
+    }
+
     var neueVersionUrl: String
         get() = p.getString("neue_version_url", "") ?: ""
         set(v) = p.edit().putString("neue_version_url", v).apply()

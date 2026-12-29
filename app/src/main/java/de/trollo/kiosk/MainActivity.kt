@@ -274,7 +274,8 @@ class MainActivity : Activity() {
         letzteBeruehrung = SystemClock.elapsedRealtime()
         setzeModus(Modus.AUS, erzwingen = true)
         verbindungAnpassen()
-        if (status.neueVersionUrl.isNotEmpty() && einst.updatePruefung) zeigeUpdateLeiste(status.neueVersion)
+        // Hinweis nur zeigen, wenn die gemeldete Version wirklich neuer ist als die installierte
+        if (einst.updatePruefung && status.updateOffen(UpdatePruefer.aktuelleVersion(this))) zeigeUpdateLeiste(status.neueVersion)
         else updateLeiste.visibility = View.GONE
         vollbild()
     }

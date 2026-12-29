@@ -119,7 +119,7 @@ class EinstellungenActivity : Activity() {
         updatePruefung = schalter("Täglich auf neue Version prüfen", einst.updatePruefung)
         updateText = hinweis("Letzte Prüfung: ${status.updateMeldung}")
         updateKnopf = knopf("Jetzt auf Update prüfen") { jetztPruefen() }
-        if (status.neueVersionUrl.isNotEmpty()) zeigeDownload(status.neueVersion, status.neueVersionUrl)
+        if (status.updateOffen(UpdatePruefer.aktuelleVersion(this))) zeigeDownload(status.neueVersion, status.neueVersionUrl)
 
         // --- Info ---
         ueberschrift("Info")
