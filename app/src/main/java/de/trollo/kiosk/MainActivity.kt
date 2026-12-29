@@ -5,16 +5,20 @@ import android.app.Activity
 import android.app.AlertDialog
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.graphics.Color
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
 import android.net.Uri
+import android.os.BatteryManager
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.provider.Settings
+import android.speech.tts.TextToSpeech
 import android.text.InputType
 import android.view.Gravity
 import android.view.MotionEvent
@@ -35,7 +39,10 @@ import android.widget.LinearLayout
 import android.widget.TextClock
 import android.widget.TextView
 import android.widget.Toast
+import java.net.Inet4Address
+import java.net.NetworkInterface
 import java.util.Calendar
+import java.util.Locale
 import kotlin.math.abs
 import kotlin.random.Random
 
@@ -51,6 +58,8 @@ import kotlin.random.Random
  *  - Einstellungen: vom linken Rand nach rechts wischen + PIN
  *  - Helligkeit, Bildschirmschoner mit wandernder Uhr, Zeitplan (nachts schwarz)
  *  - Tägliche Update-Prüfung mit Hinweis
+ *  - ioBroker: Meldungen (Akku, Anzeige …), Befehle (neu laden, aufwecken, Helligkeit, vorlesen),
+ *    Bewegungsmelder weckt das Display (über REST-API mit Long-Polling)
  */
 class MainActivity : Activity() {
 
@@ -60,6 +69,8 @@ class MainActivity : Activity() {
         private const val TAKT_MS = 10_000L
         private const val UHR_WANDERN_MS = 60_000L
         private const val UPDATE_ABSTAND_MS = 24L * 60 * 60 * 1000
+        private const val MELDEN_ALLE_TAKTE = 6 // 6 × 10 s = jede Minute
+        private const val SCHONER_EINBLENDEN_MS = 1_500L
     }
 
     private enum class Modus { AUS, UHR, SCHWARZ }
@@ -89,11 +100,28 @@ class MainActivity : Activity() {
     private var beruehrungSchlucken = false
     private val takt = object : Runnable {
         override fun run() {
+            // Solange der Bewegungsmelder Bewegung meldet, gilt das wie eine Berührung
+            if (bewegung) letzteBeruehrung = SystemClock.elapsedRealtime()
             pruefeSchoner()
             pruefeUpdate()
+            if (++meldeTakt >= MELDEN_ALLE_TAKTE) {
+                meldeTakt = 0
+                melden()
+            }
             handler.postDelayed(this, TAKT_MS)
         }
     }
+
+    // ioBroker
+    private var iob: IoBrokerVerbindung? = null
+    private var iobSchluessel = ""
+    private var bewegung = false
+    private var meldeTakt = MELDEN_ALLE_TAKTE - 1 // erste Meldung gleich nach dem Start
+
+    // Sprachausgabe
+    private var tts: TextToSpeech? = null
+    private var ttsBereit = false
+    private val ttsWarteschlange = ArrayList<String>()
 
     // Versteckte Geste für die Einstellungen: vom linken Rand nach rechts wischen
     private var randStartX = 0f
@@ -245,6 +273,7 @@ class MainActivity : Activity() {
         }
         letzteBeruehrung = SystemClock.elapsedRealtime()
         setzeModus(Modus.AUS, erzwingen = true)
+        verbindungAnpassen()
         if (status.neueVersionUrl.isNotEmpty() && einst.updatePruefung) zeigeUpdateLeiste(status.neueVersion)
         else updateLeiste.visibility = View.GONE
         vollbild()
@@ -356,16 +385,18 @@ class MainActivity : Activity() {
 
     private fun setzeModus(neu: Modus, erzwingen: Boolean = false) {
         if (neu == modus && !erzwingen) return
+        val warAus = modus == Modus.AUS
         modus = neu
         when (neu) {
             Modus.AUS -> {
+                schoner.animate().cancel()
+                schoner.alpha = 1f
                 schoner.visibility = View.GONE
                 helligkeitSetzen(if (einst.helligkeit == 0) -1f else einst.helligkeit / 100f)
             }
             Modus.UHR -> {
                 uhrBox.visibility = View.VISIBLE
-                schoner.visibility = View.VISIBLE
-                schoner.bringToFront()
+                schonerEinblenden(warAus)
                 // Nach dem Einblenden zufällig platzieren und sofort losschweben
                 uhrBox.post {
                     if (modus == Modus.UHR) {
@@ -377,9 +408,177 @@ class MainActivity : Activity() {
             }
             Modus.SCHWARZ -> {
                 uhrBox.visibility = View.GONE
-                schoner.visibility = View.VISIBLE
-                schoner.bringToFront()
+                schonerEinblenden(warAus)
                 helligkeitSetzen(0.01f)
+            }
+        }
+        anzeigeMelden()
+    }
+
+    /** Schoner sanft einblenden (nur wenn vorher die VIS zu sehen war). */
+    private fun schonerEinblenden(sanft: Boolean) {
+        schoner.bringToFront()
+        if (sanft) {
+            schoner.alpha = 0f
+            schoner.visibility = View.VISIBLE
+            schoner.animate().alpha(1f).setDuration(SCHONER_EINBLENDEN_MS).start()
+        } else {
+            schoner.visibility = View.VISIBLE
+        }
+    }
+
+    /** VIS wieder zeigen (Bewegung, Befehl aus ioBroker). */
+    private fun aufwecken() {
+        letzteBeruehrung = SystemClock.elapsedRealtime()
+        setzeModus(Modus.AUS)
+    }
+
+    // ---------- ioBroker ----------
+
+    /** Verbindung starten, beenden oder neu aufbauen, je nach Einstellungen. */
+    private fun verbindungAnpassen() {
+        val schluessel = "${einst.iobrokerAktiv}|${einst.iobrokerUrl}|${einst.bwmAktiv}|${einst.bwmId}"
+        if (schluessel == iobSchluessel && (iob != null || !einst.iobrokerAktiv)) return
+        iobSchluessel = schluessel
+        iob?.stop()
+        iob = null
+        bewegung = false
+        if (!einst.iobrokerAktiv) {
+            status.iobroker = "ausgeschaltet"
+            return
+        }
+        val beobachten = ArrayList(IoBrokerVerbindung.BEFEHLE)
+        if (einst.bwmAktiv && einst.bwmId.isNotBlank()) beobachten.add(einst.bwmId)
+        status.iobroker = "verbinde …"
+        iob = IoBrokerVerbindung(
+            einst.iobrokerUrl,
+            beobachten,
+            beiAenderung = { id, wert, ack -> ioBrokerAenderung(id, wert, ack) },
+            beiStatus = { text ->
+                val vorher = status.iobroker
+                status.iobroker = text
+                // Gleich nach dem (Wieder-)Verbinden alles melden
+                if (text.startsWith("verbunden") && !vorher.startsWith("verbunden")) melden()
+            }
+        ).also { it.start() }
+    }
+
+    private fun ioBrokerAenderung(id: String, wert: Any?, ack: Boolean) {
+        val verbindung = iob ?: return
+        if (id == einst.bwmId && einst.bwmAktiv) {
+            bewegung = wert == true || wert?.toString() == "true" || wert?.toString() == "1"
+            if (bewegung) aufwecken()
+            return
+        }
+        if (ack) return // nur Befehle (ack=false) ausführen
+        when (id) {
+            IoBrokerVerbindung.BEFEHL_NEU_LADEN -> {
+                neuLaden()
+                verbindung.quittieren(id, wert)
+            }
+            IoBrokerVerbindung.BEFEHL_AUFWECKEN -> {
+                aufwecken()
+                verbindung.quittieren(id, wert)
+            }
+            IoBrokerVerbindung.BEFEHL_HELLIGKEIT -> {
+                val h = (wert as? Number)?.toInt() ?: wert?.toString()?.toDoubleOrNull()?.toInt() ?: return
+                einst.helligkeit = h.coerceIn(0, 100)
+                if (modus == Modus.AUS) setzeModus(Modus.AUS, erzwingen = true)
+                verbindung.quittieren(id, einst.helligkeit)
+                melden()
+            }
+            IoBrokerVerbindung.BEFEHL_SPRECHEN -> {
+                val text = wert?.toString() ?: ""
+                if (text.isNotBlank()) sprechen(text)
+                verbindung.quittieren(id, wert)
+            }
+        }
+    }
+
+    /** Alle Meldungen an ioBroker schicken. */
+    @Suppress("DEPRECATION")
+    private fun melden() {
+        val verbindung = iob ?: return
+        val werte = LinkedHashMap<String, Any?>()
+        try {
+            val akku = registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+            if (akku != null) {
+                val stand = akku.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
+                val skala = akku.getIntExtra(BatteryManager.EXTRA_SCALE, 100)
+                if (stand >= 0 && skala > 0) werte["akku"] = stand * 100 / skala
+                werte["laedt"] = akku.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) != 0
+                val temp = akku.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, Int.MIN_VALUE)
+                if (temp != Int.MIN_VALUE) werte["temperatur"] = temp / 10.0
+            }
+        } catch (_: Exception) {
+        }
+        werte["anzeige"] = anzeigeText()
+        werte["helligkeit"] = aktuelleHelligkeit()
+        val dm = android.util.DisplayMetrics()
+        windowManager.defaultDisplay.getRealMetrics(dm)
+        werte["bildschirm"] = "${dm.widthPixels} × ${dm.heightPixels} " +
+            "(${(dm.widthPixels / dm.density).toInt()} × ${(dm.heightPixels / dm.density).toInt()} Browser-Pixel)"
+        werte["version"] = UpdatePruefer.aktuelleVersion(this)
+        werte["ip"] = ipAdresse()
+        werte["zuletzt_gemeldet"] = System.currentTimeMillis()
+        verbindung.melden(werte)
+    }
+
+    /** Nur Anzeige und Helligkeit melden (bei jedem Wechsel). */
+    private fun anzeigeMelden() {
+        iob?.melden(mapOf("anzeige" to anzeigeText(), "helligkeit" to aktuelleHelligkeit()))
+    }
+
+    private fun anzeigeText() = when (modus) {
+        Modus.AUS -> "VIS"
+        Modus.UHR -> "Uhr"
+        Modus.SCHWARZ -> "Schwarz"
+    }
+
+    /** Tatsächliche Helligkeit in % (bei Systemeinstellung den Wert von Android). */
+    private fun aktuelleHelligkeit(): Int {
+        val fenster = window.attributes.screenBrightness
+        if (fenster >= 0) return (fenster * 100).toInt().coerceIn(0, 100)
+        return try {
+            Settings.System.getInt(contentResolver, Settings.System.SCREEN_BRIGHTNESS) * 100 / 255
+        } catch (_: Exception) {
+            -1
+        }
+    }
+
+    private fun ipAdresse(): String = try {
+        NetworkInterface.getNetworkInterfaces()?.toList()
+            ?.flatMap { it.inetAddresses.toList() }
+            ?.firstOrNull { !it.isLoopbackAddress && it is Inet4Address }
+            ?.hostAddress ?: ""
+    } catch (_: Exception) {
+        ""
+    }
+
+    // ---------- Sprachausgabe ----------
+
+    private fun sprechen(text: String) {
+        val t = tts
+        if (t != null && ttsBereit) {
+            t.speak(text, TextToSpeech.QUEUE_ADD, null, "kiosk_${System.currentTimeMillis()}")
+            return
+        }
+        ttsWarteschlange.add(text)
+        if (t != null) return // wird gerade gestartet
+        tts = TextToSpeech(this) { ergebnis ->
+            runOnUiThread {
+                val sprache = tts
+                if (ergebnis == TextToSpeech.SUCCESS && sprache != null) {
+                    val r = sprache.setLanguage(Locale.GERMAN)
+                    ttsBereit = true
+                    status.tts = if (r == TextToSpeech.LANG_MISSING_DATA || r == TextToSpeech.LANG_NOT_SUPPORTED)
+                        "bereit, aber keine deutsche Stimme installiert" else "bereit (Deutsch)"
+                    for (x in ttsWarteschlange) sprache.speak(x, TextToSpeech.QUEUE_ADD, null, "kiosk_${System.nanoTime()}")
+                } else {
+                    status.tts = "nicht verfügbar (keine Sprachausgabe auf dem Tablet?)"
+                    tts = null
+                }
+                ttsWarteschlange.clear()
             }
         }
     }
@@ -551,6 +750,10 @@ class MainActivity : Activity() {
 
     override fun onDestroy() {
         handler.removeCallbacksAndMessages(null)
+        iob?.stop()
+        iob = null
+        tts?.shutdown()
+        tts = null
         netzCallback?.let {
             try {
                 (getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager).unregisterNetworkCallback(it)

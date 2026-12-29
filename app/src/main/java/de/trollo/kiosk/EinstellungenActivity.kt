@@ -41,6 +41,9 @@ class EinstellungenActivity : Activity() {
     // Eingabefelder
     private lateinit var visUrl: EditText
     private lateinit var iobrokerUrl: EditText
+    private lateinit var iobrokerAktiv: Switch
+    private lateinit var bwmAktiv: Switch
+    private lateinit var bwmId: EditText
     private lateinit var pin: EditText
     private lateinit var pullRefresh: Switch
     private lateinit var helligkeit: SeekBar
@@ -73,7 +76,16 @@ class EinstellungenActivity : Activity() {
         // --- Adressen ---
         ueberschrift("Adressen")
         visUrl = textFeld("Adresse der Visualisierung (VIS)", einst.visUrl, InputType.TYPE_TEXT_VARIATION_URI)
-        iobrokerUrl = textFeld("Adresse ioBroker REST-API (für später)", einst.iobrokerUrl, InputType.TYPE_TEXT_VARIATION_URI)
+
+        // --- ioBroker ---
+        ueberschrift("ioBroker")
+        iobrokerAktiv = schalter("Mit ioBroker verbinden (Meldungen + Befehle)", einst.iobrokerAktiv)
+        iobrokerUrl = textFeld("Adresse ioBroker REST-API", einst.iobrokerUrl, InputType.TYPE_TEXT_VARIATION_URI)
+        hinweis("Status: ${status.iobroker}")
+        hinweis("Datenpunkte: ${IoBrokerVerbindung.ORDNER}.* (werden automatisch angelegt)")
+        bwmAktiv = schalter("Bewegungsmelder weckt das Display", einst.bwmAktiv)
+        bwmId = textFeld("Datenpunkt des Bewegungsmelders (true = Bewegung)", einst.bwmId, InputType.TYPE_TEXT_VARIATION_URI)
+        hinweis("Solange Bewegung gemeldet wird, bleibt die VIS an. Danach läuft die Schoner-Zeit.")
 
         // --- Zugang ---
         ueberschrift("Zugang")
@@ -149,6 +161,9 @@ class EinstellungenActivity : Activity() {
         }
         einst.visUrl = url
         einst.iobrokerUrl = iob
+        einst.iobrokerAktiv = iobrokerAktiv.isChecked
+        einst.bwmAktiv = bwmAktiv.isChecked
+        einst.bwmId = bwmId.text.toString().trim()
         einst.pin = neuePin
         einst.pullRefresh = pullRefresh.isChecked
         einst.helligkeit = helligkeit.progress
@@ -272,6 +287,7 @@ class EinstellungenActivity : Activity() {
                 "Gerät: ${android.os.Build.MODEL}\n" +
                 "WebView: $webview\n" +
                 "WebGL: ${status.webgl}\n" +
+                "Sprachausgabe: ${status.tts}\n" +
                 "IP-Adresse: $ip\n" +
                 "Bildschirm: ${dm.widthPixels} × ${dm.heightPixels} Pixel " +
                 "(${breiteDp} × ${hoeheDp} Browser-Pixel, Faktor ${dm.density})"

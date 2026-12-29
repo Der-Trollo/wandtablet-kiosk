@@ -6,6 +6,13 @@
     <!-- Autostart nach dem Hochfahren -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
+    <!-- Sprachausgabe (TTS) finden -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE" />
+        </intent>
+    </queries>
+
     <application
         android:allowBackup="false"
         android:label="Wandtablet Kiosk"

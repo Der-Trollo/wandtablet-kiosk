@@ -19,6 +19,17 @@ class Einstellungen(context: Context) {
         get() = p.getString(IOBROKER_URL, STANDARD_IOBROKER) ?: STANDARD_IOBROKER
         set(v) = p.edit().putString(IOBROKER_URL, v).apply()
 
+    // ioBroker-Verbindung
+    var iobrokerAktiv: Boolean
+        get() = p.getBoolean(IOBROKER_AKTIV, true)
+        set(v) = p.edit().putBoolean(IOBROKER_AKTIV, v).apply()
+    var bwmAktiv: Boolean
+        get() = p.getBoolean(BWM_AKTIV, true)
+        set(v) = p.edit().putBoolean(BWM_AKTIV, v).apply()
+    var bwmId: String
+        get() = p.getString(BWM_ID, STANDARD_BWM) ?: STANDARD_BWM
+        set(v) = p.edit().putString(BWM_ID, v).apply()
+
     // Zugang
     var pin: String
         get() = p.getString(PIN, STANDARD_PIN) ?: STANDARD_PIN
@@ -103,10 +114,14 @@ class Einstellungen(context: Context) {
         const val STANDARD_VIS = "http://192.168.1.80:8082/vis-2/index.html?Trollos%20Home#Home"
         const val STANDARD_IOBROKER = "http://192.168.1.80:8093"
         const val STANDARD_PIN = "1234"
+        const val STANDARD_BWM = "zigbee2mqtt.0.0xf4b3b1fffe3c3efd.occupancy"
 
         private const val VIS_URL = "vis_url"
         private const val IOBROKER_URL = "iobroker_url"
         private const val PIN = "pin"
+        private const val IOBROKER_AKTIV = "iobroker_aktiv"
+        private const val BWM_AKTIV = "bwm_aktiv"
+        private const val BWM_ID = "bwm_id"
         private const val PULL_REFRESH = "pull_refresh"
         private const val HELLIGKEIT = "helligkeit"
         private const val SCHONER_AKTIV = "schoner_aktiv"
@@ -118,7 +133,7 @@ class Einstellungen(context: Context) {
         private const val UPDATE_PRUEFUNG = "update_pruefung"
 
         private val ALLE_SCHLUESSEL = setOf(
-            VIS_URL, IOBROKER_URL, PIN, PULL_REFRESH, HELLIGKEIT,
+            VIS_URL, IOBROKER_URL, IOBROKER_AKTIV, BWM_AKTIV, BWM_ID, PIN, PULL_REFRESH, HELLIGKEIT,
             SCHONER_AKTIV, SCHONER_MINUTEN, SCHONER_HELLIGKEIT,
             NACHT_AKTIV, NACHT_VON, NACHT_BIS, UPDATE_PRUEFUNG
         )
@@ -154,6 +169,12 @@ class Status(context: Context) {
     var neueVersion: String
         get() = p.getString("neue_version", "") ?: ""
         set(v) = p.edit().putString("neue_version", v).apply()
+    var iobroker: String
+        get() = p.getString("iobroker", "noch nicht verbunden") ?: ""
+        set(v) = p.edit().putString("iobroker", v).apply()
+    var tts: String
+        get() = p.getString("tts", "noch nicht benutzt") ?: ""
+        set(v) = p.edit().putString("tts", v).apply()
     var neueVersionUrl: String
         get() = p.getString("neue_version_url", "") ?: ""
         set(v) = p.edit().putString("neue_version_url", v).apply()
