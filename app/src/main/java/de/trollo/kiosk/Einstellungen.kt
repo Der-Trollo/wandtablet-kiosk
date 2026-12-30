@@ -198,6 +198,9 @@ class Status(context: Context) {
     var iobroker: String
         get() = p.getString("iobroker", "noch nicht verbunden") ?: ""
         set(v) = p.edit().putString("iobroker", v).apply()
+    var aufwecken: String
+        get() = p.getString("aufwecken", "noch nicht versucht") ?: ""
+        set(v) = p.edit().putString("aufwecken", v).apply()
     var tts: String
         get() = p.getString("tts", "noch nicht benutzt") ?: ""
         set(v) = p.edit().putString("tts", v).apply()

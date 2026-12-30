@@ -315,6 +315,7 @@ class EinstellungenActivity : Activity() {
                 "WebView: $webview\n" +
                 "WebGL: ${status.webgl}\n" +
                 "Sprachausgabe: ${status.tts}\n" +
+                "Letztes Display-Einschalten: ${status.aufwecken}\n" +
                 "IP-Adresse: $ip\n" +
                 "Bildschirm: ${dm.widthPixels} × ${dm.heightPixels} Pixel " +
                 "(${breiteDp} × ${hoeheDp} Browser-Pixel, Faktor ${dm.density})"

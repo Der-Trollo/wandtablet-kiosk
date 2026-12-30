@@ -333,28 +333,61 @@ class MainActivity : Activity() {
     private fun displayAn(): Boolean =
         (getSystemService(Context.POWER_SERVICE) as PowerManager).isInteractive
 
-    /** Display einschalten, falls es aus ist (z. B. nach Druck auf die Power-Taste). */
+    /** Display einschalten, falls es aus ist (z. B. nach Druck auf die Power-Taste). Mit Diagnose. */
     @Suppress("DEPRECATION")
     private fun displayEinschalten() {
-        if (displayAn()) return
+        val zeit = java.text.SimpleDateFormat("dd.MM. HH:mm:ss", java.util.Locale.GERMANY).format(java.util.Date())
+        if (displayAn()) {
+            status.aufwecken = "$zeit – Display war schon an"
+            return
+        }
+        val protokoll = StringBuilder("$zeit – Display war aus")
+        val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
+
+        // Methode 1: FULL_WAKE_LOCK mit ACQUIRE_CAUSES_WAKEUP
         try {
-            val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
-            // FULL_WAKE_LOCK schaltet das Display auch auf Samsung/Android 7 zuverlässig ein
-            val sperre = pm.newWakeLock(
+            pm.newWakeLock(
                 PowerManager.FULL_WAKE_LOCK or PowerManager.ACQUIRE_CAUSES_WAKEUP or PowerManager.ON_AFTER_RELEASE,
                 "wandtablet:aufwecken"
-            )
-            sperre.acquire(10_000L) // läuft nach 10 s ab; danach hält FLAG_KEEP_SCREEN_ON das Display an
-        } catch (_: Exception) {
+            ).acquire(10_000L)
+            protokoll.append("; M1 ok")
+        } catch (e: Exception) {
+            protokoll.append("; M1 Fehler: ${e.javaClass.simpleName} ${e.message}")
         }
-        // Zusätzlich die App nach vorne holen – mit FLAG_TURN_SCREEN_ON schaltet das das Display ein
+        // Methode 2: App nach vorne holen (FLAG_TURN_SCREEN_ON am Fenster)
         try {
             startActivity(
                 Intent(this, MainActivity::class.java)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
             )
-        } catch (_: Exception) {
+            protokoll.append("; M2 ok")
+        } catch (e: Exception) {
+            protokoll.append("; M2 Fehler: ${e.javaClass.simpleName}")
         }
+        status.aufwecken = protokoll.toString()
+
+        // Nach 1,5 s prüfen; wenn noch aus: Methode 3 (SCREEN_DIM_WAKE_LOCK)
+        handler.postDelayed({
+            if (displayAn()) {
+                status.aufwecken = "$protokoll → Display an ✓"
+                anzeigeMelden()
+            } else {
+                try {
+                    pm.newWakeLock(
+                        PowerManager.SCREEN_DIM_WAKE_LOCK or PowerManager.ACQUIRE_CAUSES_WAKEUP,
+                        "wandtablet:aufwecken2"
+                    ).acquire(10_000L)
+                    protokoll.append(" → nach 1,5 s noch aus; M3 ok")
+                } catch (e: Exception) {
+                    protokoll.append(" → nach 1,5 s noch aus; M3 Fehler: ${e.javaClass.simpleName}")
+                }
+                status.aufwecken = protokoll.toString()
+                handler.postDelayed({
+                    status.aufwecken = "$protokoll → nach 3 s: ${if (displayAn()) "an ✓" else "immer noch aus ✗"}"
+                    anzeigeMelden()
+                }, 1_500L)
+            }
+        }, 1_500L)
     }
 
     /** Einstellungen übernehmen (beim Start und nach dem Zurückkommen aus den Einstellungen). */
