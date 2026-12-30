@@ -44,7 +44,9 @@ class IoBrokerVerbindung(
     val BEFEHL_AUFWECKEN = "$ORDNER.befehl.aufwecken"
     val BEFEHL_HELLIGKEIT = "$ORDNER.befehl.helligkeit"
     val BEFEHL_SPRECHEN = "$ORDNER.befehl.sprechen"
-    private val befehle = listOf(BEFEHL_NEU_LADEN, BEFEHL_AUFWECKEN, BEFEHL_HELLIGKEIT, BEFEHL_SPRECHEN)
+    /** Schalter mit Rückmeldung: true = VIS sichtbar, false = dunkel. Schreiben mit ack=false steuert. */
+    val DISPLAY = "$ORDNER.display"
+    private val befehle = listOf(BEFEHL_NEU_LADEN, BEFEHL_AUFWECKEN, BEFEHL_HELLIGKEIT, BEFEHL_SPRECHEN, DISPLAY)
     private val beobachtenFremd = beobachten
     private val alleBeobachten = befehle + beobachten
 
@@ -220,6 +222,7 @@ class IoBrokerVerbindung(
         zustand("version", "App-Version", "string", "text")
         zustand("ip", "IP-Adresse", "string", "info.ip")
         zustand("zuletzt_gemeldet", "Letzte Meldung", "number", "value.time")
+        zustand("display", "Display: true = VIS sichtbar, false = dunkel (setzen steuert)", "boolean", "switch", schreiben = true)
 
         zustand("befehl.neu_laden", "Seite neu laden", "boolean", "button", lesen = false, schreiben = true)
         zustand("befehl.aufwecken", "Uhr/Schwarzbild beenden", "boolean", "button", lesen = false, schreiben = true)

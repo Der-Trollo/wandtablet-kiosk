@@ -76,6 +76,7 @@ class MainActivity : Activity() {
         private const val SCHONER_EINBLENDEN_MS = 1_500L
         private const val VORAB_NEUSTART_NACH_MS = 60_000L
         private const val EXTRA_START_MODUS = "start_modus"
+        private const val EXTRA_ERZWUNGEN = "erzwungen_dunkel"
     }
 
     private enum class Modus { AUS, UHR, SCHWARZ }
@@ -108,6 +109,9 @@ class MainActivity : Activity() {
     private var dunkelSeit = 0L
     private var vorabErledigt = false
     private var startModus: Modus? = null
+
+    /** Per ioBroker (display = false) schlafen gelegt: bleibt schwarz bis Berührung/Bewegung/display = true */
+    private var erzwungenDunkel = false
     private val takt = object : Runnable {
         override fun run() {
             pruefeSchoner()
@@ -161,6 +165,7 @@ class MainActivity : Activity() {
             startModus = try { Modus.valueOf(name) } catch (_: Exception) { null }
             if (startModus != null) vorabErledigt = true
         }
+        erzwungenDunkel = intent?.getBooleanExtra(EXTRA_ERZWUNGEN, false) == true
 
         // Bildschirm nie automatisch ausschalten
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -509,6 +514,7 @@ class MainActivity : Activity() {
         val nacht = einst.istNacht(jetzt.get(Calendar.HOUR_OF_DAY) * 60 + jetzt.get(Calendar.MINUTE))
 
         val soll = when {
+            erzwungenDunkel -> Modus.SCHWARZ
             inaktivMs < grenzeMs -> Modus.AUS
             nacht -> Modus.SCHWARZ
             einst.schonerAktiv -> Modus.UHR
@@ -536,7 +542,10 @@ class MainActivity : Activity() {
         if (neu == modus && !erzwingen) return
         val warAus = modus == Modus.AUS
         if (warAus && neu != Modus.AUS) dunkelSeit = SystemClock.elapsedRealtime()
-        if (neu == Modus.AUS) vorabErledigt = false
+        if (neu == Modus.AUS) {
+            vorabErledigt = false
+            erzwungenDunkel = false
+        }
         modus = neu
         when (neu) {
             Modus.AUS -> {
@@ -608,6 +617,7 @@ class MainActivity : Activity() {
             val start = Intent(applicationContext, MainActivity::class.java)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
             if (dunkelModus != null) start.putExtra(EXTRA_START_MODUS, dunkelModus.name)
+            if (erzwungenDunkel) start.putExtra(EXTRA_ERZWUNGEN, true)
             val pi = android.app.PendingIntent.getActivity(
                 applicationContext, 1, start,
                 android.app.PendingIntent.FLAG_ONE_SHOT or android.app.PendingIntent.FLAG_IMMUTABLE or
@@ -621,6 +631,13 @@ class MainActivity : Activity() {
         }
         finishAffinity()
         android.os.Process.killProcess(android.os.Process.myPid())
+    }
+
+    /** Per ioBroker schlafen legen: sofort Schwarzbild, bis Berührung, Bewegung oder display = true. */
+    private fun schlafenLegen() {
+        erzwungenDunkel = true
+        letzteBeruehrung = SystemClock.elapsedRealtime() - einst.schonerMinuten * 60_000L - 1_000L
+        setzeModus(Modus.SCHWARZ)
     }
 
     /** VIS wieder zeigen (Bewegung, Befehl aus ioBroker). */
@@ -691,6 +708,11 @@ class MainActivity : Activity() {
                 verbindung.quittieren(id, einst.helligkeit)
                 melden()
             }
+            verbindung.DISPLAY -> {
+                val an = wert == true || wert?.toString() == "true" || wert?.toString() == "1"
+                if (an) aufwecken() else schlafenLegen()
+                anzeigeMelden() // meldet den tatsächlichen Zustand mit ack=true zurück
+            }
             verbindung.BEFEHL_SPRECHEN -> {
                 val text = wert?.toString() ?: ""
                 if (text.isNotBlank()) sprechen(text)
@@ -719,6 +741,7 @@ class MainActivity : Activity() {
         } catch (_: Exception) {
         }
         werte["anzeige"] = anzeigeText()
+        werte["display"] = displaySichtbar()
         werte["helligkeit"] = aktuelleHelligkeit()
         val dm = android.util.DisplayMetrics()
         windowManager.defaultDisplay.getRealMetrics(dm)
@@ -732,8 +755,11 @@ class MainActivity : Activity() {
 
     /** Nur Anzeige und Helligkeit melden (bei jedem Wechsel). */
     private fun anzeigeMelden() {
-        iob?.melden(mapOf("anzeige" to anzeigeText(), "helligkeit" to aktuelleHelligkeit()))
+        iob?.melden(mapOf("anzeige" to anzeigeText(), "helligkeit" to aktuelleHelligkeit(), "display" to displaySichtbar()))
     }
+
+    /** true = VIS ist zu sehen (Display an, kein Schoner) */
+    private fun displaySichtbar() = modus == Modus.AUS && displayAn()
 
     private fun anzeigeText() = if (!displayAn()) "Aus" else when (modus) {
         Modus.AUS -> "VIS"
