@@ -162,6 +162,13 @@ class MainActivity : Activity() {
 
         // Bildschirm nie automatisch ausschalten
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        // Beim Aufwecken Display einschalten und über einer (einfachen) Displaysperre anzeigen
+        @Suppress("DEPRECATION")
+        window.addFlags(
+            WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON or
+                WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or
+                WindowManager.LayoutParams.FLAG_DISMISS_KEYGUARD
+        )
         // Fenster ausdrücklich hardwarebeschleunigt (Voraussetzung für WebGL)
         window.setFlags(
             WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
@@ -332,11 +339,20 @@ class MainActivity : Activity() {
         if (displayAn()) return
         try {
             val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
+            // FULL_WAKE_LOCK schaltet das Display auch auf Samsung/Android 7 zuverlässig ein
             val sperre = pm.newWakeLock(
-                PowerManager.SCREEN_BRIGHT_WAKE_LOCK or PowerManager.ACQUIRE_CAUSES_WAKEUP,
+                PowerManager.FULL_WAKE_LOCK or PowerManager.ACQUIRE_CAUSES_WAKEUP or PowerManager.ON_AFTER_RELEASE,
                 "wandtablet:aufwecken"
             )
             sperre.acquire(10_000L) // läuft nach 10 s ab; danach hält FLAG_KEEP_SCREEN_ON das Display an
+        } catch (_: Exception) {
+        }
+        // Zusätzlich die App nach vorne holen – mit FLAG_TURN_SCREEN_ON schaltet das das Display ein
+        try {
+            startActivity(
+                Intent(this, MainActivity::class.java)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
+            )
         } catch (_: Exception) {
         }
     }
