@@ -74,6 +74,8 @@ class MainActivity : Activity() {
         private const val UPDATE_ABSTAND_MS = 24L * 60 * 60 * 1000
         private const val MELDEN_MS = 60_000L
         private const val SCHONER_EINBLENDEN_MS = 1_500L
+        private const val VORAB_NEUSTART_NACH_MS = 60_000L
+        private const val EXTRA_START_MODUS = "start_modus"
     }
 
     private enum class Modus { AUS, UHR, SCHWARZ }
@@ -101,6 +103,11 @@ class MainActivity : Activity() {
     private var letzteBeruehrung = SystemClock.elapsedRealtime()
     private var uhrZuletztBewegt = 0L
     private var beruehrungSchlucken = false
+
+    // Vorab-Neustart im Dunkeln (gegen gesperrtes WebGL nach Uhr/Schwarzbild)
+    private var dunkelSeit = 0L
+    private var vorabErledigt = false
+    private var startModus: Modus? = null
     private val takt = object : Runnable {
         override fun run() {
             pruefeSchoner()
@@ -146,6 +153,12 @@ class MainActivity : Activity() {
 
         einst = Einstellungen(this)
         status = Status(this)
+
+        // Wurde die App im Dunkeln vorab neu gestartet? Dann gleich wieder dunkel starten.
+        intent?.getStringExtra(EXTRA_START_MODUS)?.let { name ->
+            startModus = try { Modus.valueOf(name) } catch (_: Exception) { null }
+            if (startModus != null) vorabErledigt = true
+        }
 
         // Bildschirm nie automatisch ausschalten
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -337,8 +350,19 @@ class MainActivity : Activity() {
             fehlerAktiv = false
             web.loadUrl(geladeneUrl)
         }
-        letzteBeruehrung = SystemClock.elapsedRealtime()
-        setzeModus(Modus.AUS, erzwingen = true)
+        val dunkelStart = startModus
+        if (dunkelStart != null && dunkelStart != Modus.AUS) {
+            // Nach Vorab-Neustart: direkt wieder Uhr/Schwarzbild, ohne Übergang
+            startModus = null
+            letzteBeruehrung = SystemClock.elapsedRealtime() - einst.schonerMinuten * 60_000L - 1_000L
+            dunkelSeit = SystemClock.elapsedRealtime()
+            setzeModus(dunkelStart, erzwingen = true)
+            schoner.animate().cancel()
+            schoner.alpha = 1f
+        } else {
+            letzteBeruehrung = SystemClock.elapsedRealtime()
+            setzeModus(Modus.AUS, erzwingen = true)
+        }
         verbindungAnpassen()
         // Hinweis nur zeigen, wenn die gemeldete Version wirklich neuer ist als die installierte
         if (einst.updatePruefung && status.updateOffen(UpdatePruefer.aktuelleVersion(this))) zeigeUpdateLeiste(status.neueVersion)
@@ -444,6 +468,16 @@ class MainActivity : Activity() {
         }
         setzeModus(soll)
 
+        // Vorab-Neustart: eine Minute nach Beginn von Uhr/Schwarzbild unsichtbar neu starten,
+        // damit WebGL beim Aufwecken sofort wieder funktioniert
+        if (einst.nachSchonerNeustart && modus != Modus.AUS && !vorabErledigt &&
+            SystemClock.elapsedRealtime() - dunkelSeit >= VORAB_NEUSTART_NACH_MS
+        ) {
+            vorabErledigt = true
+            appNeuStarten(modus)
+            return
+        }
+
         // Uhr ständig weiterwandern lassen (gegen Einbrennen beim AMOLED-Display)
         if (modus == Modus.UHR && SystemClock.elapsedRealtime() - uhrZuletztBewegt >= UHR_WANDERN_MS - 1_000L) {
             uhrWandern()
@@ -453,6 +487,8 @@ class MainActivity : Activity() {
     private fun setzeModus(neu: Modus, erzwingen: Boolean = false) {
         if (neu == modus && !erzwingen) return
         val warAus = modus == Modus.AUS
+        if (warAus && neu != Modus.AUS) dunkelSeit = SystemClock.elapsedRealtime()
+        if (neu == Modus.AUS) vorabErledigt = false
         modus = neu
         when (neu) {
             Modus.AUS -> {
@@ -511,10 +547,6 @@ class MainActivity : Activity() {
      * Falls in den Einstellungen gewünscht, wird die Seite komplett neu geladen.
      */
     private fun nachSchonerAuffrischen() {
-        if (einst.nachSchonerNeustart) {
-            appNeuStarten()
-            return
-        }
         web.invalidate()
         web.evaluateJavascript("window.dispatchEvent(new Event('resize'));", null)
     }
@@ -523,13 +555,15 @@ class MainActivity : Activity() {
      * App-Prozess komplett neu starten (wie von Hand beenden und öffnen).
      * Nötig, wenn der Browser-Kern nach einem Grafikfehler WebGL gesperrt hat – Neuladen hilft dann nicht.
      */
-    private fun appNeuStarten() {
+    private fun appNeuStarten(dunkelModus: Modus? = null) {
         try {
             val start = Intent(applicationContext, MainActivity::class.java)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+            if (dunkelModus != null) start.putExtra(EXTRA_START_MODUS, dunkelModus.name)
             val pi = android.app.PendingIntent.getActivity(
                 applicationContext, 1, start,
-                android.app.PendingIntent.FLAG_ONE_SHOT or android.app.PendingIntent.FLAG_IMMUTABLE
+                android.app.PendingIntent.FLAG_ONE_SHOT or android.app.PendingIntent.FLAG_IMMUTABLE or
+                    android.app.PendingIntent.FLAG_CANCEL_CURRENT
             )
             val alarm = getSystemService(Context.ALARM_SERVICE) as android.app.AlarmManager
             alarm.set(android.app.AlarmManager.RTC, System.currentTimeMillis() + 800L, pi)

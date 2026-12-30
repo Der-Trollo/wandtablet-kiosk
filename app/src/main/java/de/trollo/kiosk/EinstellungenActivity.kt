@@ -120,8 +120,8 @@ class EinstellungenActivity : Activity() {
         schonerHelligkeit = regler("Helligkeit während der Uhr", 1, 100, einst.schonerHelligkeit, "%")
         hinweis("Die Uhr wandert langsam und ständig über den Bildschirm, damit sich nichts ins Display einbrennt. Antippen = zurück zur VIS.")
 
-        nachSchonerNeustart = schalter("Nach Uhr/Schwarzbild die App neu starten", einst.nachSchonerNeustart)
-        hinweis("Nur einschalten, falls danach Grafiken fehlen (z. B. WebGL-Panorama). Das Aufwecken dauert dann einige Sekunden.")
+        nachSchonerNeustart = schalter("App im Dunkeln vorab neu starten", einst.nachSchonerNeustart)
+        hinweis("Eine Minute nach Beginn von Uhr/Schwarzbild startet die App unsichtbar neu. Nur einschalten, falls nach dem Aufwecken Grafiken fehlen (z. B. WebGL-Panorama).")
 
         // --- Zeitplan ---
         ueberschrift("Zeitplan (nachts dunkel)")
