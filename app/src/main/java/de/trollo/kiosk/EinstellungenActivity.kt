@@ -55,7 +55,7 @@ class EinstellungenActivity : Activity() {
     private lateinit var schonerMinuten: SeekBar
     private lateinit var schonerHelligkeit: SeekBar
     private lateinit var nachtAktiv: Switch
-    private lateinit var nachSchonerNeuLaden: Switch
+    private lateinit var nachSchonerNeustart: Switch
     private lateinit var nachtVon: Button
     private lateinit var nachtBis: Button
     private lateinit var updatePruefung: Switch
@@ -91,7 +91,7 @@ class EinstellungenActivity : Activity() {
         hinweis("Datenpunkte: ${IoBrokerVerbindung.ordnerPfad(einst.iobrokerOrdner)}.* (werden automatisch angelegt)")
         bwmAktiv = schalter("Bewegungsmelder weckt das Display", einst.bwmAktiv)
         bwmId = textFeld("Datenpunkt des Bewegungsmelders (true = Bewegung)", einst.bwmId, InputType.TYPE_TEXT_VARIATION_URI)
-        hinweis("Solange Bewegung gemeldet wird, bleibt die VIS an. Danach läuft die Schoner-Zeit.")
+        hinweis("Wechselt der Melder auf Bewegung, wirkt das wie eine Berührung: VIS an, danach läuft die Schoner-Zeit.")
 
         // --- Zugang ---
         ueberschrift("Zugang")
@@ -120,8 +120,8 @@ class EinstellungenActivity : Activity() {
         schonerHelligkeit = regler("Helligkeit während der Uhr", 1, 100, einst.schonerHelligkeit, "%")
         hinweis("Die Uhr wandert langsam und ständig über den Bildschirm, damit sich nichts ins Display einbrennt. Antippen = zurück zur VIS.")
 
-        nachSchonerNeuLaden = schalter("Nach Uhr/Schwarzbild die Seite neu laden", einst.nachSchonerNeuLaden)
-        hinweis("Nur einschalten, falls danach Grafiken fehlen (z. B. Panorama, Diagramme).")
+        nachSchonerNeustart = schalter("Nach Uhr/Schwarzbild die App neu starten", einst.nachSchonerNeustart)
+        hinweis("Nur einschalten, falls danach Grafiken fehlen (z. B. WebGL-Panorama). Das Aufwecken dauert dann einige Sekunden.")
 
         // --- Zeitplan ---
         ueberschrift("Zeitplan (nachts dunkel)")
@@ -197,7 +197,7 @@ class EinstellungenActivity : Activity() {
         einst.schonerMinuten = schonerMinuten.progress + 1
         einst.schonerHelligkeit = schonerHelligkeit.progress + 1
         einst.nachtAktiv = nachtAktiv.isChecked
-        einst.nachSchonerNeuLaden = nachSchonerNeuLaden.isChecked
+        einst.nachSchonerNeustart = nachSchonerNeustart.isChecked
         einst.nachtVon = nachtVon.tag as String
         einst.nachtBis = nachtBis.tag as String
         einst.updatePruefung = updatePruefung.isChecked

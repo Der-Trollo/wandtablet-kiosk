@@ -24,7 +24,7 @@ class IoBrokerVerbindung(
     basisUrl: String,
     ordnerName: String,
     beobachten: List<String>,
-    private val beiAenderung: (id: String, wert: Any?, ack: Boolean) -> Unit,
+    private val beiAenderung: (id: String, wert: Any?, ack: Boolean, anfangswert: Boolean) -> Unit,
     private val beiStatus: (String) -> Unit
 ) {
 
@@ -45,6 +45,7 @@ class IoBrokerVerbindung(
     val BEFEHL_HELLIGKEIT = "$ORDNER.befehl.helligkeit"
     val BEFEHL_SPRECHEN = "$ORDNER.befehl.sprechen"
     private val befehle = listOf(BEFEHL_NEU_LADEN, BEFEHL_AUFWECKEN, BEFEHL_HELLIGKEIT, BEFEHL_SPRECHEN)
+    private val beobachtenFremd = beobachten
     private val alleBeobachten = befehle + beobachten
 
     private val basis = basisUrl.trim().trimEnd('/')
@@ -145,6 +146,14 @@ class IoBrokerVerbindung(
             val a = anfrage("/v1/state/$id/subscribe?sid=$sid&method=polling", 10_000)
             if (a.code != 200) fehlgeschlagen.add(id)
         }
+        // Aktuellen Wert der beobachteten Fremd-Datenpunkte (z. B. Bewegungsmelder) einmal einlesen
+        for (id in beobachtenFremd) {
+            try {
+                val a = anfrage("/v1/state/$id", 5_000)
+                if (a.code == 200) melde(id, JSONObject(a.text), anfangswert = true)
+            } catch (_: Exception) {
+            }
+        }
         verbunden = true
         status(
             if (fehlgeschlagen.isEmpty()) "verbunden (Long-Polling)"
@@ -185,11 +194,11 @@ class IoBrokerVerbindung(
         }
     }
 
-    private fun melde(id: String, zustand: JSONObject) {
+    private fun melde(id: String, zustand: JSONObject, anfangswert: Boolean = false) {
         val roh = zustand.opt("val")
         val wert = if (roh == JSONObject.NULL) null else roh
         val ack = zustand.optBoolean("ack")
-        haupt.post { beiAenderung(id, wert, ack) }
+        haupt.post { beiAenderung(id, wert, ack, anfangswert) }
     }
 
     private fun status(text: String) {

@@ -103,8 +103,6 @@ class MainActivity : Activity() {
     private var beruehrungSchlucken = false
     private val takt = object : Runnable {
         override fun run() {
-            // Solange der Bewegungsmelder Bewegung meldet, gilt das wie eine Berührung
-            if (bewegung) letzteBeruehrung = SystemClock.elapsedRealtime()
             pruefeSchoner()
             pruefeUpdate()
             handler.postDelayed(this, TAKT_MS)
@@ -513,12 +511,34 @@ class MainActivity : Activity() {
      * Falls in den Einstellungen gewünscht, wird die Seite komplett neu geladen.
      */
     private fun nachSchonerAuffrischen() {
-        if (einst.nachSchonerNeuLaden) {
-            neuLaden()
+        if (einst.nachSchonerNeustart) {
+            appNeuStarten()
             return
         }
         web.invalidate()
         web.evaluateJavascript("window.dispatchEvent(new Event('resize'));", null)
+    }
+
+    /**
+     * App-Prozess komplett neu starten (wie von Hand beenden und öffnen).
+     * Nötig, wenn der Browser-Kern nach einem Grafikfehler WebGL gesperrt hat – Neuladen hilft dann nicht.
+     */
+    private fun appNeuStarten() {
+        try {
+            val start = Intent(applicationContext, MainActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+            val pi = android.app.PendingIntent.getActivity(
+                applicationContext, 1, start,
+                android.app.PendingIntent.FLAG_ONE_SHOT or android.app.PendingIntent.FLAG_IMMUTABLE
+            )
+            val alarm = getSystemService(Context.ALARM_SERVICE) as android.app.AlarmManager
+            alarm.set(android.app.AlarmManager.RTC, System.currentTimeMillis() + 800L, pi)
+        } catch (_: Exception) {
+            neuLaden()
+            return
+        }
+        finishAffinity()
+        android.os.Process.killProcess(android.os.Process.myPid())
     }
 
     /** VIS wieder zeigen (Bewegung, Befehl aus ioBroker). */
@@ -549,7 +569,7 @@ class MainActivity : Activity() {
             einst.iobrokerUrl,
             einst.iobrokerOrdner,
             beobachten,
-            beiAenderung = { id, wert, ack -> ioBrokerAenderung(id, wert, ack) },
+            beiAenderung = { id, wert, ack, anfang -> ioBrokerAenderung(id, wert, ack, anfang) },
             beiStatus = { text ->
                 val vorher = status.iobroker
                 status.iobroker = text
@@ -559,14 +579,17 @@ class MainActivity : Activity() {
         ).also { it.start() }
     }
 
-    private fun ioBrokerAenderung(id: String, wert: Any?, ack: Boolean) {
+    private fun ioBrokerAenderung(id: String, wert: Any?, ack: Boolean, anfangswert: Boolean) {
         val verbindung = iob ?: return
         if (id == einst.bwmId && einst.bwmAktiv) {
-            bewegung = wert == true || wert?.toString() == "true" || wert?.toString() == "1"
-            if (bewegung) aufwecken()
+            val neu = wert == true || wert?.toString() == "true" || wert?.toString() == "1"
+            // Nur der Wechsel auf „Bewegung“ weckt – wie eine Berührung. Danach läuft die Schoner-Zeit normal.
+            // Der Anfangswert beim Verbinden wird nur gemerkt und weckt nicht.
+            if (neu && !bewegung && !anfangswert) aufwecken()
+            bewegung = neu
             return
         }
-        if (ack) return // nur Befehle (ack=false) ausführen
+        if (ack || anfangswert) return // nur Befehle (ack=false) ausführen
         when (id) {
             verbindung.BEFEHL_NEU_LADEN -> {
                 neuLaden()
