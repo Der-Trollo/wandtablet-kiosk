@@ -75,6 +75,7 @@ object FernEinstellungen {
         bool("nacht_aktiv", "Nachts Schwarzbild statt Uhr", { it.nachtAktiv }, { e, b -> e.nachtAktiv = b }),
         zeit("nacht_von", "Dunkel ab (HH:MM)", { it.nachtVon }, { e, t -> e.nachtVon = t }),
         zeit("nacht_bis", "Dunkel bis (HH:MM)", { it.nachtBis }, { e, t -> e.nachtBis = t }),
+        bool("vis_anhalten", "VIS anhalten, solange sie nicht zu sehen ist (spart Strom)", { it.visAnhalten }, { e, b -> e.visAnhalten = b }),
         bool("neustart_im_dunkeln", "App im Dunkeln vorab neu starten", { it.nachSchonerNeustart }, { e, b -> e.nachSchonerNeustart = b }),
         bool("update_pruefung", "Täglich auf neue Version prüfen", { it.updatePruefung }, { e, b -> e.updatePruefung = b }),
         bool("bewegung_weckt", "Bewegungsmelder weckt das Display", { it.bwmAktiv }, { e, b -> e.bwmAktiv = b }),

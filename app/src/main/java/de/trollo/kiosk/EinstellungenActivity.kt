@@ -56,6 +56,7 @@ class EinstellungenActivity : Activity() {
     private lateinit var schonerHelligkeit: SeekBar
     private lateinit var nachtAktiv: Switch
     private lateinit var nachSchonerNeustart: Switch
+    private lateinit var visAnhalten: Switch
     private lateinit var nachtVon: Button
     private lateinit var nachtBis: Button
     private lateinit var updatePruefung: Switch
@@ -121,6 +122,8 @@ class EinstellungenActivity : Activity() {
         schonerHelligkeit = regler("Helligkeit während der Uhr", 1, 100, einst.schonerHelligkeit, "%")
         hinweis("Die Uhr wandert langsam und ständig über den Bildschirm, damit sich nichts ins Display einbrennt. Antippen = zurück zur VIS.")
 
+        visAnhalten = schalter("VIS anhalten, solange sie nicht zu sehen ist", einst.visAnhalten)
+        hinweis("Bei Uhr, Schwarzbild und ausgeschaltetem Display pausiert die VIS (auch Panorama/Grafik). Spart viel Strom und Wärme. Beim Aufwecken läuft sie sofort weiter.")
         nachSchonerNeustart = schalter("App im Dunkeln vorab neu starten", einst.nachSchonerNeustart)
         hinweis("Eine Minute nach Beginn von Uhr/Schwarzbild startet die App unsichtbar neu. Nur einschalten, falls nach dem Aufwecken Grafiken fehlen (z. B. WebGL-Panorama).")
 
@@ -202,6 +205,7 @@ class EinstellungenActivity : Activity() {
         einst.schonerHelligkeit = schonerHelligkeit.progress + 1
         einst.nachtAktiv = nachtAktiv.isChecked
         einst.nachSchonerNeustart = nachSchonerNeustart.isChecked
+        einst.visAnhalten = visAnhalten.isChecked
         einst.nachtVon = nachtVon.tag as String
         einst.nachtBis = nachtBis.tag as String
         einst.updatePruefung = updatePruefung.isChecked

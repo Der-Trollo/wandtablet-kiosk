@@ -307,6 +307,8 @@ class MainActivity : Activity() {
 
     override fun onPause() {
         handler.removeCallbacks(takt)
+        // Display aus / App im Hintergrund: VIS anhalten (spart Strom, schont den Grafikchip)
+        visPausieren()
         super.onPause()
         // Display ausgeschaltet? Dann „Aus“ melden
         handler.postDelayed({ if (!displayAn()) anzeigeMelden() }, 1_000L)
@@ -553,6 +555,7 @@ class MainActivity : Activity() {
                 schoner.animate().cancel()
                 schoner.alpha = 1f
                 schoner.visibility = View.GONE
+                visFortsetzen()
                 if (!warAus) nachSchonerAuffrischen()
                 helligkeitSetzen(if (einst.helligkeit == 0) -1f else einst.helligkeit / 100f)
             }
@@ -561,6 +564,8 @@ class MainActivity : Activity() {
                 uhrBox.alpha = 1f
                 uhrBox.visibility = View.VISIBLE
                 schonerEinblenden(warAus)
+                // erst nach dem Einblenden anhalten, damit der Übergang sauber aussieht
+                handler.postDelayed({ if (modus != Modus.AUS) visPausieren() }, SCHONER_EINBLENDEN_MS + 200L)
                 // Nach dem Einblenden zufällig platzieren und sofort losschweben
                 uhrBox.post {
                     if (modus == Modus.UHR) {
@@ -582,6 +587,7 @@ class MainActivity : Activity() {
                     uhrBox.visibility = View.GONE
                 }
                 schonerEinblenden(warAus)
+                handler.postDelayed({ if (modus != Modus.AUS) visPausieren() }, SCHONER_EINBLENDEN_MS + 200L)
                 helligkeitSetzen(0.01f)
             }
         }
@@ -632,6 +638,37 @@ class MainActivity : Activity() {
         }
         finishAffinity()
         android.os.Process.killProcess(android.os.Process.myPid())
+    }
+
+    // ---------- VIS anhalten, solange sie nicht zu sehen ist ----------
+
+    private var visPausiert = false
+
+    /**
+     * Hält die VIS an: keine JavaScript-Zeitgeber, kein Zeichnen, kein WebGL.
+     * Die Seite gilt für den Browser als „nicht sichtbar“ (wie ein Tab im Hintergrund).
+     */
+    private fun visPausieren() {
+        if (visPausiert || !einst.visAnhalten) return
+        visPausiert = true
+        try {
+            web.onPause()
+            web.pauseTimers()
+            web.visibility = View.INVISIBLE
+        } catch (_: Exception) {
+        }
+    }
+
+    /** Lässt die VIS weiterlaufen (sie holt die aktuellen Werte dann selbst nach). */
+    private fun visFortsetzen() {
+        if (!visPausiert) return
+        visPausiert = false
+        try {
+            web.visibility = View.VISIBLE
+            web.resumeTimers()
+            web.onResume()
+        } catch (_: Exception) {
+        }
     }
 
     /** Per ioBroker schlafen legen: sofort Schwarzbild, bis Berührung, Bewegung oder display = true. */

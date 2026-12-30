@@ -75,6 +75,11 @@ class Einstellungen(context: Context) {
         get() = p.getInt(SCHONER_HELLIGKEIT, 20)
         set(v) = p.edit().putInt(SCHONER_HELLIGKEIT, v).apply()
 
+    /** VIS anhalten, solange sie nicht zu sehen ist (Uhr, Schwarzbild, Display aus) – spart Strom */
+    var visAnhalten: Boolean
+        get() = p.getBoolean(VIS_ANHALTEN, true)
+        set(v) = p.edit().putBoolean(VIS_ANHALTEN, v).apply()
+
     /** Nach Uhr/Schwarzbild die App neu starten (falls WebGL/Grafiken danach fehlen) */
     var nachSchonerNeustart: Boolean
         get() = p.getBoolean(NACH_SCHONER_NEUSTART, false)
@@ -157,6 +162,7 @@ class Einstellungen(context: Context) {
         private const val SCHONER_HELLIGKEIT = "schoner_helligkeit"
         private const val NACHT_AKTIV = "nacht_aktiv"
         private const val NACH_SCHONER_NEUSTART = "nach_schoner_neustart"
+        private const val VIS_ANHALTEN = "vis_anhalten"
         private const val NACHT_VON = "nacht_von"
         private const val NACHT_BIS = "nacht_bis"
         private const val UPDATE_PRUEFUNG = "update_pruefung"
@@ -164,7 +170,7 @@ class Einstellungen(context: Context) {
         private val ALLE_SCHLUESSEL = setOf(
             VIS_URL, IOBROKER_URL, IOBROKER_AKTIV, BWM_AKTIV, BWM_ID, IOBROKER_ORDNER, ANPASSEN, SEITE_BREITE, SEITE_HOEHE, PIN, PULL_REFRESH, HELLIGKEIT,
             SCHONER_AKTIV, SCHONER_MINUTEN, SCHONER_HELLIGKEIT,
-            NACHT_AKTIV, NACH_SCHONER_NEUSTART, NACHT_VON, NACHT_BIS, UPDATE_PRUEFUNG
+            NACHT_AKTIV, NACH_SCHONER_NEUSTART, VIS_ANHALTEN, NACHT_VON, NACHT_BIS, UPDATE_PRUEFUNG
         )
 
         /** "22:30" → 1350 Minuten seit Mitternacht, ungültig → null */
