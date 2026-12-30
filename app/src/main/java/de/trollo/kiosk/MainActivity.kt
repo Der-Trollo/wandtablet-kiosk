@@ -60,7 +60,7 @@ import kotlin.random.Random
  *  - Einstellungen: vom linken Rand nach rechts wischen + PIN
  *  - Helligkeit, Bildschirmschoner mit wandernder Uhr, Zeitplan (nachts schwarz)
  *  - Tägliche Update-Prüfung mit Hinweis
- *  - ioBroker: Meldungen (Akku, Anzeige …), Befehle (neu laden, aufwecken, Helligkeit, vorlesen),
+ *  - ioBroker: Meldungen (Akku, Anzeige …), Befehle (neu laden, Helligkeit, vorlesen), Schalter display,
  *    Bewegungsmelder weckt das Display (über REST-API mit Long-Polling).
  *    Meldungen laufen auch weiter, wenn das Display aus ist; Bewegung/Befehl schaltet es wieder ein.
  */
@@ -694,11 +694,6 @@ class MainActivity : Activity() {
             verbindung.BEFEHL_NEU_LADEN -> {
                 if (!istWahr(wert)) return
                 neuLaden()
-                verbindung.quittieren(id, false)
-            }
-            verbindung.BEFEHL_AUFWECKEN -> {
-                if (!istWahr(wert)) return
-                aufwecken()
                 verbindung.quittieren(id, false)
             }
             verbindung.BEFEHL_HELLIGKEIT -> {
