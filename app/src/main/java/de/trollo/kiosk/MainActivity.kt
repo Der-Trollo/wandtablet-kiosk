@@ -132,6 +132,8 @@ class MainActivity : Activity() {
     // Hält CPU und WLAN wach, auch wenn das Display aus ist (für Meldungen und Bewegungsmelder)
     private var cpuWach: PowerManager.WakeLock? = null
     private var wlanWach: WifiManager.WifiLock? = null
+    private var weckSperre: PowerManager.WakeLock? = null
+    private var weckSperre2: PowerManager.WakeLock? = null
 
     // Sprachausgabe
     private var tts: TextToSpeech? = null
@@ -344,23 +346,20 @@ class MainActivity : Activity() {
         val protokoll = StringBuilder("$zeit – Display war aus")
         val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
 
-        // Methode 1: FULL_WAKE_LOCK mit ACQUIRE_CAUSES_WAKEUP
+        // Methode 1: FULL_WAKE_LOCK mit ACQUIRE_CAUSES_WAKEUP (in einem Feld gehalten, damit sie nicht verfällt)
         try {
-            pm.newWakeLock(
+            weckSperre = pm.newWakeLock(
                 PowerManager.FULL_WAKE_LOCK or PowerManager.ACQUIRE_CAUSES_WAKEUP or PowerManager.ON_AFTER_RELEASE,
                 "wandtablet:aufwecken"
-            ).acquire(10_000L)
+            ).apply { acquire(10_000L) }
             protokoll.append("; M1 ok")
         } catch (e: Exception) {
             protokoll.append("; M1 Fehler: ${e.javaClass.simpleName} ${e.message}")
         }
-        // Methode 2: App nach vorne holen (FLAG_TURN_SCREEN_ON am Fenster)
+        // Methode 2: neues, unsichtbares Fenster „Display einschalten“ (wie Wecker-Apps)
         try {
-            startActivity(
-                Intent(this, MainActivity::class.java)
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
-            )
-            protokoll.append("; M2 ok")
+            startActivity(Intent(this, WeckActivity::class.java))
+            protokoll.append("; M2 (Weckfenster) ok")
         } catch (e: Exception) {
             protokoll.append("; M2 Fehler: ${e.javaClass.simpleName}")
         }
@@ -373,10 +372,10 @@ class MainActivity : Activity() {
                 anzeigeMelden()
             } else {
                 try {
-                    pm.newWakeLock(
+                    weckSperre2 = pm.newWakeLock(
                         PowerManager.SCREEN_DIM_WAKE_LOCK or PowerManager.ACQUIRE_CAUSES_WAKEUP,
                         "wandtablet:aufwecken2"
-                    ).acquire(10_000L)
+                    ).apply { acquire(10_000L) }
                     protokoll.append(" → nach 1,5 s noch aus; M3 ok")
                 } catch (e: Exception) {
                     protokoll.append(" → nach 1,5 s noch aus; M3 Fehler: ${e.javaClass.simpleName}")

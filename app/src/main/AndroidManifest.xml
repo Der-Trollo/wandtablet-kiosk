@@ -36,6 +36,15 @@
             </intent-filter>
         </activity>
 
+        <!-- Unsichtbares Fenster nur zum Einschalten des Displays -->
+        <activity
+            android:name=".WeckActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:showWhenLocked="true"
+            android:turnScreenOn="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar.Fullscreen" />
+
         <!-- Einstellungen: nur über Geste + PIN erreichbar -->
         <activity
             android:name=".EinstellungenActivity"
