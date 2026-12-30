@@ -732,9 +732,12 @@ class MainActivity : Activity() {
                 werte["laedt"] = akku.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) != 0
                 val temp = akku.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, Int.MIN_VALUE)
                 if (temp != Int.MIN_VALUE) werte["temperatur"] = temp / 10.0
+                val mv = akku.getIntExtra(BatteryManager.EXTRA_VOLTAGE, -1)
+                if (mv > 0) werte["akkuspannung"] = mv / 1000.0
             }
         } catch (_: Exception) {
         }
+        ladestrom()?.let { werte["ladestrom"] = it }
         werte["anzeige"] = anzeigeText()
         werte["display"] = displaySichtbar()
         werte["helligkeit"] = aktuelleHelligkeit()
@@ -746,6 +749,43 @@ class MainActivity : Activity() {
         werte["ip"] = ipAdresse()
         werte["zuletzt_gemeldet"] = System.currentTimeMillis()
         verbindung.melden(werte)
+    }
+
+    /**
+     * Aktueller Lade-/Entladestrom in mA (positiv = Akku wird geladen, negativ = Akku wird leerer).
+     * Android liefert je nach Gerät µA oder mA und unterschiedliche Vorzeichen – das wird hier vereinheitlicht.
+     * Rückfall für Samsung: Wert direkt aus dem System lesen.
+     */
+    private fun ladestrom(): Int? {
+        var roh: Long? = null
+        try {
+            val bm = getSystemService(Context.BATTERY_SERVICE) as BatteryManager
+            val v = bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW)
+            if (v != Int.MIN_VALUE && v != 0) roh = v.toLong()
+        } catch (_: Exception) {
+        }
+        if (roh == null) {
+            for (pfad in listOf("/sys/class/power_supply/battery/current_now", "/sys/class/power_supply/battery/current_avg")) {
+                try {
+                    val t = java.io.File(pfad).readText().trim().toLongOrNull()
+                    if (t != null && t != 0L) { roh = t; break }
+                } catch (_: Exception) {
+                }
+            }
+        }
+        val r = roh ?: return null
+        // Große Werte sind µA → in mA umrechnen
+        var ma = if (kotlin.math.abs(r) > 20_000) (r / 1000).toInt() else r.toInt()
+        // Vorzeichen vereinheitlichen: Am Kabel und nicht voll sollte es meist positiv sein
+        try {
+            val akku = registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+            val stromAn = (akku?.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) ?: 0) != 0
+            val status = akku?.getIntExtra(BatteryManager.EXTRA_STATUS, -1) ?: -1
+            if (!stromAn && ma > 0) ma = -ma // ohne Kabel kann der Akku nur entladen werden
+            if (stromAn && status == BatteryManager.BATTERY_STATUS_CHARGING && ma < 0) ma = -ma
+        } catch (_: Exception) {
+        }
+        return ma
     }
 
     /** Nur Anzeige und Helligkeit melden (bei jedem Wechsel). */
