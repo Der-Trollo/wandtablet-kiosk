@@ -673,13 +673,16 @@ class MainActivity : Activity() {
         }
         if (ack || anfangswert) return // nur Befehle (ack=false) ausführen
         when (id) {
+            // Taster: nur true löst aus; danach auf false zurücksetzen (bestätigt) = „erledigt“
             verbindung.BEFEHL_NEU_LADEN -> {
+                if (!istWahr(wert)) return
                 neuLaden()
-                verbindung.quittieren(id, wert)
+                verbindung.quittieren(id, false)
             }
             verbindung.BEFEHL_AUFWECKEN -> {
+                if (!istWahr(wert)) return
                 aufwecken()
-                verbindung.quittieren(id, wert)
+                verbindung.quittieren(id, false)
             }
             verbindung.BEFEHL_HELLIGKEIT -> {
                 val h = (wert as? Number)?.toInt() ?: wert?.toString()?.toDoubleOrNull()?.toInt() ?: return
@@ -695,6 +698,8 @@ class MainActivity : Activity() {
             }
         }
     }
+
+    private fun istWahr(wert: Any?) = wert == true || wert?.toString() == "true" || wert?.toString() == "1"
 
     /** Alle Meldungen an ioBroker schicken. */
     @Suppress("DEPRECATION")
