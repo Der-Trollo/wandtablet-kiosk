@@ -29,6 +29,9 @@ class Einstellungen(context: Context) {
     var bwmId: String
         get() = p.getString(BWM_ID, STANDARD_BWM) ?: STANDARD_BWM
         set(v) = p.edit().putString(BWM_ID, v).apply()
+    /** Alle eingetragenen Melder (mit Komma, Semikolon oder Leerzeichen getrennt) */
+    val bwmIds: List<String>
+        get() = bwmId.split(Regex("[,;\\s]+")).map { it.trim() }.filter { it.isNotEmpty() }.distinct()
 
     /** Ordnername in ioBroker unter 0_userdata.0 (pro Tablet verschieden, z. B. Tablet_Kueche) */
     var iobrokerOrdner: String

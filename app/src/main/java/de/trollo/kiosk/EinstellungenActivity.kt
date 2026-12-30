@@ -90,8 +90,8 @@ class EinstellungenActivity : Activity() {
         iobrokerOrdner = textFeld("Ordnername unter 0_userdata.0 (pro Tablet verschieden, z. B. Tablet_Kueche)", einst.iobrokerOrdner, InputType.TYPE_TEXT_VARIATION_NORMAL)
         hinweis("Datenpunkte: ${IoBrokerVerbindung.ordnerPfad(einst.iobrokerOrdner)}.* (werden automatisch angelegt)")
         bwmAktiv = schalter("Bewegungsmelder weckt das Display", einst.bwmAktiv)
-        bwmId = textFeld("Datenpunkt des Bewegungsmelders (true = Bewegung)", einst.bwmId, InputType.TYPE_TEXT_VARIATION_URI)
-        hinweis("Wechselt der Melder auf Bewegung, wirkt das wie eine Berührung: VIS an, danach läuft die Schoner-Zeit.")
+        bwmId = textFeld("Datenpunkte der Bewegungsmelder (true = Bewegung), mehrere mit Komma trennen", einst.bwmId, InputType.TYPE_TEXT_VARIATION_URI)
+        hinweis("Wechselt ein Melder auf Bewegung, wirkt das wie eine Berührung: VIS an, danach läuft die Schoner-Zeit. Am besten Bewegungsmelder (PIR) statt Präsenzmelder verwenden.")
 
         // --- Zugang ---
         ueberschrift("Zugang")

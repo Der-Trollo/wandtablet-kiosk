@@ -131,7 +131,7 @@ class MainActivity : Activity() {
     // ioBroker
     private var iob: IoBrokerVerbindung? = null
     private var iobSchluessel = ""
-    private var bewegung = false
+    private val bewegung = HashMap<String, Boolean>() // letzter Zustand je Melder
 
     // Hält CPU und WLAN wach, auch wenn das Display aus ist (für Meldungen und Bewegungsmelder)
     private var cpuWach: PowerManager.WakeLock? = null
@@ -656,13 +656,13 @@ class MainActivity : Activity() {
         iobSchluessel = schluessel
         iob?.stop()
         iob = null
-        bewegung = false
+        bewegung.clear()
         if (!einst.iobrokerAktiv) {
             status.iobroker = "ausgeschaltet"
             return
         }
         val beobachten = ArrayList<String>()
-        if (einst.bwmAktiv && einst.bwmId.isNotBlank()) beobachten.add(einst.bwmId)
+        if (einst.bwmAktiv) beobachten.addAll(einst.bwmIds)
         status.iobroker = "verbinde …"
         iob = IoBrokerVerbindung(
             einst.iobrokerUrl,
@@ -680,12 +680,12 @@ class MainActivity : Activity() {
 
     private fun ioBrokerAenderung(id: String, wert: Any?, ack: Boolean, anfangswert: Boolean) {
         val verbindung = iob ?: return
-        if (id == einst.bwmId && einst.bwmAktiv) {
+        if (einst.bwmAktiv && id in einst.bwmIds) {
             val neu = wert == true || wert?.toString() == "true" || wert?.toString() == "1"
             // Nur der Wechsel auf „Bewegung“ weckt – wie eine Berührung. Danach läuft die Schoner-Zeit normal.
             // Der Anfangswert beim Verbinden wird nur gemerkt und weckt nicht.
-            if (neu && !bewegung && !anfangswert) aufwecken()
-            bewegung = neu
+            if (neu && bewegung[id] != true && !anfangswert) aufwecken()
+            bewegung[id] = neu
             return
         }
         if (ack || anfangswert) return // nur Befehle (ack=false) ausführen
