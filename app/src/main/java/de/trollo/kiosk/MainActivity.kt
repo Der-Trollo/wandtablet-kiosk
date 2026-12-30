@@ -820,16 +820,9 @@ class MainActivity : Activity() {
         }
         val r = roh ?: return null
         // Große Werte sind µA → in mA umrechnen
-        var ma = if (kotlin.math.abs(r) > 20_000) (r / 1000).toInt() else r.toInt()
-        // Vorzeichen vereinheitlichen: Am Kabel und nicht voll sollte es meist positiv sein
-        try {
-            val akku = registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
-            val stromAn = (akku?.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) ?: 0) != 0
-            val status = akku?.getIntExtra(BatteryManager.EXTRA_STATUS, -1) ?: -1
-            if (!stromAn && ma > 0) ma = -ma // ohne Kabel kann der Akku nur entladen werden
-            if (stromAn && status == BatteryManager.BATTERY_STATUS_CHARGING && ma < 0) ma = -ma
-        } catch (_: Exception) {
-        }
+        val ma = if (kotlin.math.abs(r) > 20_000) (r / 1000).toInt() else r.toInt()
+        // Kein Umdrehen des Vorzeichens mehr: Android meldet bei gestecktem Kabel immer „lädt“,
+        // auch wenn mehr verbraucht als geladen wird. Laut Android gilt: positiv = lädt, negativ = entlädt.
         return ma
     }
 
