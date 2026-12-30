@@ -61,6 +61,7 @@ class EinstellungenActivity : Activity() {
     private lateinit var updatePruefung: Switch
     private lateinit var updateText: TextView
     private lateinit var updateKnopf: Button
+    private lateinit var downloadKnopf: Button
 
     private val abstand get() = (resources.displayMetrics.density * 12).toInt()
 
@@ -134,7 +135,10 @@ class EinstellungenActivity : Activity() {
         ueberschrift("Updates")
         updatePruefung = schalter("Täglich auf neue Version prüfen", einst.updatePruefung)
         updateText = hinweis("Letzte Prüfung: ${status.updateMeldung}")
+        hinweis("Installiert: Version ${UpdatePruefer.aktuelleVersion(this)}")
         updateKnopf = knopf("Jetzt auf Update prüfen") { jetztPruefen() }
+        downloadKnopf = knopf("") { }
+        downloadKnopf.visibility = android.view.View.GONE
         if (status.updateOffen(UpdatePruefer.aktuelleVersion(this))) zeigeDownload(status.neueVersion, status.neueVersionUrl)
 
         // --- Info ---
@@ -269,13 +273,16 @@ class EinstellungenActivity : Activity() {
             updateText.text = "Letzte Prüfung: ${status.updateMeldung}"
             if (ergebnis.neueVersion != null && ergebnis.downloadUrl != null) {
                 zeigeDownload(ergebnis.neueVersion, ergebnis.downloadUrl)
+            } else {
+                downloadKnopf.visibility = android.view.View.GONE
             }
         }
     }
 
     private fun zeigeDownload(version: String, url: String) {
-        updateKnopf.text = "Version $version herunterladen"
-        updateKnopf.setOnClickListener {
+        downloadKnopf.text = "Version $version herunterladen (installiert: ${UpdatePruefer.aktuelleVersion(this)})"
+        downloadKnopf.visibility = android.view.View.VISIBLE
+        downloadKnopf.setOnClickListener {
             try {
                 startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
             } catch (_: Exception) {

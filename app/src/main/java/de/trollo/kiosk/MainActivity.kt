@@ -938,7 +938,7 @@ class MainActivity : Activity() {
     }
 
     private fun zeigeUpdateLeiste(version: String) {
-        updateLeiste.text = "Neue Version $version verfügbar – hier antippen zum Herunterladen"
+        updateLeiste.text = "Neue Version $version verfügbar (installiert: ${UpdatePruefer.aktuelleVersion(this)}) – hier antippen zum Herunterladen"
         updateLeiste.visibility = View.VISIBLE
     }
 
