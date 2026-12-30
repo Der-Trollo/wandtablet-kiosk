@@ -160,8 +160,9 @@ class MainActivity : Activity() {
         web = WebView(this)
         // Schwarz statt Weiß, solange noch nichts geladen ist
         web.setBackgroundColor(Color.BLACK)
-        // WebView auf der Grafikkarte zeichnen lassen (wie Fully)
-        web.setLayerType(View.LAYER_TYPE_HARDWARE, null)
+        // Kein eigener Grafikpuffer (LAYER_TYPE_HARDWARE) für die WebView: Der ging beim Verdecken durch
+        // Uhr/Schwarzbild verloren – danach fehlten WebGL-Panorama und Diagramme. Die Hardware-
+        // Beschleunigung des Fensters (oben) reicht für WebGL.
 
         web.settings.apply {
             javaScriptEnabled = true
@@ -460,6 +461,7 @@ class MainActivity : Activity() {
                 schoner.animate().cancel()
                 schoner.alpha = 1f
                 schoner.visibility = View.GONE
+                if (!warAus) nachSchonerAuffrischen()
                 helligkeitSetzen(if (einst.helligkeit == 0) -1f else einst.helligkeit / 100f)
             }
             Modus.UHR -> {
@@ -504,6 +506,19 @@ class MainActivity : Activity() {
         } else {
             schoner.visibility = View.VISIBLE
         }
+    }
+
+    /**
+     * Nach Uhr/Schwarzbild: Seite neu zeichnen lassen. Diagramme reagieren auf ein „resize“-Ereignis.
+     * Falls in den Einstellungen gewünscht, wird die Seite komplett neu geladen.
+     */
+    private fun nachSchonerAuffrischen() {
+        if (einst.nachSchonerNeuLaden) {
+            neuLaden()
+            return
+        }
+        web.invalidate()
+        web.evaluateJavascript("window.dispatchEvent(new Event('resize'));", null)
     }
 
     /** VIS wieder zeigen (Bewegung, Befehl aus ioBroker). */

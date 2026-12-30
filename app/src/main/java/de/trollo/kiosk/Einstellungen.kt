@@ -72,6 +72,11 @@ class Einstellungen(context: Context) {
         get() = p.getInt(SCHONER_HELLIGKEIT, 20)
         set(v) = p.edit().putInt(SCHONER_HELLIGKEIT, v).apply()
 
+    /** Nach Uhr/Schwarzbild die Seite neu laden (falls Grafiken danach fehlen) */
+    var nachSchonerNeuLaden: Boolean
+        get() = p.getBoolean(NACH_SCHONER_NEU_LADEN, false)
+        set(v) = p.edit().putBoolean(NACH_SCHONER_NEU_LADEN, v).apply()
+
     // Zeitplan (nachts dunkel)
     var nachtAktiv: Boolean
         get() = p.getBoolean(NACHT_AKTIV, false)
@@ -148,6 +153,7 @@ class Einstellungen(context: Context) {
         private const val SCHONER_MINUTEN = "schoner_minuten"
         private const val SCHONER_HELLIGKEIT = "schoner_helligkeit"
         private const val NACHT_AKTIV = "nacht_aktiv"
+        private const val NACH_SCHONER_NEU_LADEN = "nach_schoner_neu_laden"
         private const val NACHT_VON = "nacht_von"
         private const val NACHT_BIS = "nacht_bis"
         private const val UPDATE_PRUEFUNG = "update_pruefung"
@@ -155,7 +161,7 @@ class Einstellungen(context: Context) {
         private val ALLE_SCHLUESSEL = setOf(
             VIS_URL, IOBROKER_URL, IOBROKER_AKTIV, BWM_AKTIV, BWM_ID, IOBROKER_ORDNER, ANPASSEN, SEITE_BREITE, SEITE_HOEHE, PIN, PULL_REFRESH, HELLIGKEIT,
             SCHONER_AKTIV, SCHONER_MINUTEN, SCHONER_HELLIGKEIT,
-            NACHT_AKTIV, NACHT_VON, NACHT_BIS, UPDATE_PRUEFUNG
+            NACHT_AKTIV, NACH_SCHONER_NEU_LADEN, NACHT_VON, NACHT_BIS, UPDATE_PRUEFUNG
         )
 
         /** "22:30" → 1350 Minuten seit Mitternacht, ungültig → null */

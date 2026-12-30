@@ -55,6 +55,7 @@ class EinstellungenActivity : Activity() {
     private lateinit var schonerMinuten: SeekBar
     private lateinit var schonerHelligkeit: SeekBar
     private lateinit var nachtAktiv: Switch
+    private lateinit var nachSchonerNeuLaden: Switch
     private lateinit var nachtVon: Button
     private lateinit var nachtBis: Button
     private lateinit var updatePruefung: Switch
@@ -118,6 +119,9 @@ class EinstellungenActivity : Activity() {
         schonerMinuten = regler("Nach wie vielen Minuten ohne Berührung", 1, 60, einst.schonerMinuten, " min")
         schonerHelligkeit = regler("Helligkeit während der Uhr", 1, 100, einst.schonerHelligkeit, "%")
         hinweis("Die Uhr wandert langsam und ständig über den Bildschirm, damit sich nichts ins Display einbrennt. Antippen = zurück zur VIS.")
+
+        nachSchonerNeuLaden = schalter("Nach Uhr/Schwarzbild die Seite neu laden", einst.nachSchonerNeuLaden)
+        hinweis("Nur einschalten, falls danach Grafiken fehlen (z. B. Panorama, Diagramme).")
 
         // --- Zeitplan ---
         ueberschrift("Zeitplan (nachts dunkel)")
@@ -193,6 +197,7 @@ class EinstellungenActivity : Activity() {
         einst.schonerMinuten = schonerMinuten.progress + 1
         einst.schonerHelligkeit = schonerHelligkeit.progress + 1
         einst.nachtAktiv = nachtAktiv.isChecked
+        einst.nachSchonerNeuLaden = nachSchonerNeuLaden.isChecked
         einst.nachtVon = nachtVon.tag as String
         einst.nachtBis = nachtBis.tag as String
         einst.updatePruefung = updatePruefung.isChecked
