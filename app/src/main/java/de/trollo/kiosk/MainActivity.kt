@@ -417,6 +417,7 @@ class MainActivity : Activity() {
             setzeModus(Modus.AUS, erzwingen = true)
         }
         verbindungAnpassen()
+        einstellungenMelden()
         // Hinweis nur zeigen, wenn die gemeldete Version wirklich neuer ist als die installierte
         if (einst.updatePruefung && status.updateOffen(UpdatePruefer.aktuelleVersion(this))) zeigeUpdateLeiste(status.neueVersion)
         else updateLeiste.visibility = View.GONE
@@ -673,7 +674,11 @@ class MainActivity : Activity() {
                 val vorher = status.iobroker
                 status.iobroker = text
                 // Gleich nach dem (Wieder-)Verbinden alles melden
-                if (text.startsWith("verbunden") && !vorher.startsWith("verbunden")) melden()
+                if (text.startsWith("verbunden") && !vorher.startsWith("verbunden")) {
+                    gemeldeteEinstellungen.clear()
+                    melden()
+                    einstellungenMelden()
+                }
             }
         ).also { it.start() }
     }
@@ -688,20 +693,17 @@ class MainActivity : Activity() {
             bewegung[id] = neu
             return
         }
-        if (ack || anfangswert) return // nur Befehle (ack=false) ausführen
+        if (ack || anfangswert) return
+        if (id.startsWith(verbindung.EINSTELLUNGEN + ".")) {
+            fernEinstellen(id.substringAfterLast('.'), wert)
+            return
+        } // nur Befehle (ack=false) ausführen
         when (id) {
             // Taster: nur true löst aus; danach auf false zurücksetzen (bestätigt) = „erledigt“
             verbindung.BEFEHL_NEU_LADEN -> {
                 if (!istWahr(wert)) return
                 neuLaden()
                 verbindung.quittieren(id, false)
-            }
-            verbindung.BEFEHL_HELLIGKEIT -> {
-                val h = (wert as? Number)?.toInt() ?: wert?.toString()?.toDoubleOrNull()?.toInt() ?: return
-                einst.helligkeit = h.coerceIn(0, 100)
-                if (modus == Modus.AUS) setzeModus(Modus.AUS, erzwingen = true)
-                verbindung.quittieren(id, einst.helligkeit)
-                melden()
             }
             verbindung.DISPLAY -> {
                 val an = wert == true || wert?.toString() == "true" || wert?.toString() == "1"
@@ -717,6 +719,49 @@ class MainActivity : Activity() {
     }
 
     private fun istWahr(wert: Any?) = wert == true || wert?.toString() == "true" || wert?.toString() == "1"
+
+    // ---------- Einstellungen über ioBroker ----------
+
+    /** Zuletzt an ioBroker gemeldete Werte – damit nur Änderungen geschickt werden */
+    private val gemeldeteEinstellungen = HashMap<String, String>()
+
+    /** Aktuelle Einstellungen an ioBroker melden (nur geänderte Werte). */
+    private fun einstellungenMelden(alle: Boolean = false) {
+        val verbindung = iob ?: return
+        val werte = LinkedHashMap<String, Any?>()
+        for (f in FernEinstellungen.ALLE) {
+            val w = f.lesen(einst)
+            if (alle || gemeldeteEinstellungen[f.name] != w.toString()) {
+                werte["einstellungen.${f.name}"] = w
+                gemeldeteEinstellungen[f.name] = w.toString()
+            }
+        }
+        if (werte.isNotEmpty()) verbindung.melden(werte)
+    }
+
+    /** Einstellung aus ioBroker übernehmen (ack=false), prüfen, anwenden und bestätigt zurückmelden. */
+    private fun fernEinstellen(name: String, wert: Any?) {
+        val f = FernEinstellungen.finde(name) ?: return
+        val vorherUrl = einst.visUrl
+        val vorherVerbindung = "${einst.bwmAktiv}|${einst.bwmId}"
+        val ok = f.setzen(einst, wert)
+        // Immer den tatsächlichen Wert bestätigt zurückmelden (bei ungültigem Wert also den alten)
+        gemeldeteEinstellungen.remove(f.name)
+        einstellungenMelden()
+        if (!ok) return
+        // Änderung anwenden, ohne das Display zu wecken
+        rahmen.eingeschaltet = einst.pullRefresh
+        seiteAnpassen()
+        if (einst.visUrl != vorherUrl && einst.visUrl != geladeneUrl) {
+            geladeneUrl = einst.visUrl
+            fehlerAktiv = false
+            web.loadUrl(geladeneUrl)
+        }
+        if (modus == Modus.AUS) setzeModus(Modus.AUS, erzwingen = true) // Helligkeit übernehmen
+        if (!einst.updatePruefung) updateLeiste.visibility = View.GONE
+        // Melder geändert? Verbindung neu aufbauen – erst nachdem die Rückmeldung verschickt ist
+        if ("${einst.bwmAktiv}|${einst.bwmId}" != vorherVerbindung) handler.postDelayed({ verbindungAnpassen() }, 1_500L)
+    }
 
     /** Alle Meldungen an ioBroker schicken. */
     @Suppress("DEPRECATION")

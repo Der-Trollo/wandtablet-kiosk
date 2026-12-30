@@ -41,11 +41,12 @@ class IoBrokerVerbindung(
 
     val ORDNER = ordnerPfad(ordnerName)
     val BEFEHL_NEU_LADEN = "$ORDNER.befehl.neu_laden"
-    val BEFEHL_HELLIGKEIT = "$ORDNER.befehl.helligkeit"
     val BEFEHL_SPRECHEN = "$ORDNER.befehl.sprechen"
     /** Schalter mit Rückmeldung: true = VIS sichtbar, false = dunkel. Schreiben mit ack=false steuert. */
     val DISPLAY = "$ORDNER.display"
-    private val befehle = listOf(BEFEHL_NEU_LADEN, BEFEHL_HELLIGKEIT, BEFEHL_SPRECHEN, DISPLAY)
+    val EINSTELLUNGEN = "$ORDNER.einstellungen"
+    private val befehle = listOf(BEFEHL_NEU_LADEN, BEFEHL_SPRECHEN, DISPLAY) +
+        FernEinstellungen.ALLE.map { "$EINSTELLUNGEN.${it.name}" }
     private val beobachtenFremd = beobachten
     private val alleBeobachten = befehle + beobachten
 
@@ -226,7 +227,11 @@ class IoBrokerVerbindung(
         zustand("display", "Display: true = VIS sichtbar, false = dunkel (setzen steuert)", "boolean", "switch", schreiben = true)
 
         zustand("befehl.neu_laden", "Seite neu laden", "boolean", "button", lesen = false, schreiben = true)
-        zustand("befehl.helligkeit", "Helligkeit setzen (0 = System)", "number", "level", unit = "%", schreiben = true, min = 0, max = 100)
+
+        anlegen("$ORDNER.einstellungen", "channel", JSONObject().put("name", "Einstellungen der App (setzen mit ack=false ändert sie)"))
+        for (f in FernEinstellungen.ALLE) {
+            zustand("einstellungen.${f.name}", f.titel, f.typ, f.rolle, unit = f.unit, schreiben = true, min = f.min, max = f.max)
+        }
         zustand("befehl.sprechen", "Text vorlesen", "string", "text", schreiben = true)
     }
 
