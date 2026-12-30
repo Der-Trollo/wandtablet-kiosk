@@ -284,7 +284,7 @@ class EinstellungenActivity : Activity() {
         downloadKnopf.visibility = android.view.View.VISIBLE
         downloadKnopf.setOnClickListener {
             try {
-                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(UpdatePruefer.NEUESTE_APK)))
             } catch (_: Exception) {
                 meldung("Kein Browser gefunden.")
             }

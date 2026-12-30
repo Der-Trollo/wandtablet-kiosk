@@ -943,9 +943,8 @@ class MainActivity : Activity() {
     }
 
     private fun updateHerunterladen() {
-        val url = status.neueVersionUrl
         updateLeiste.visibility = View.GONE
-        if (url.isEmpty()) return
+        val url = UpdatePruefer.NEUESTE_APK // immer die neueste Version, nie eine gespeicherte ältere
         try {
             startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
         } catch (_: Exception) {

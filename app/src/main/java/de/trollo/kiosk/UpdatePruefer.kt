@@ -18,6 +18,9 @@ object UpdatePruefer {
 
     private const val API = "https://api.github.com/repos/Der-Trollo/wandtablet-kiosk/releases/latest"
 
+    /** Feste Adresse: zeigt immer auf die APK im neuesten Release (unabhängig von der Versionsnummer) */
+    const val NEUESTE_APK = "https://github.com/Der-Trollo/wandtablet-kiosk/releases/latest/download/wandtablet-kiosk.apk"
+
     data class Ergebnis(
         val ok: Boolean,
         val neueVersion: String?,
@@ -79,7 +82,7 @@ object UpdatePruefer {
 
             val installiert = aktuelleVersion(app)
             return if (istNeuer(neueste, installiert) && apkUrl != null) {
-                Ergebnis(true, neueste, apkUrl, "Neue Version $neueste verfügbar (installiert: $installiert)")
+                Ergebnis(true, neueste, NEUESTE_APK, "Neue Version $neueste verfügbar (installiert: $installiert)")
             } else {
                 Ergebnis(true, null, null, "Aktuell (installiert: $installiert, neueste: $neueste)")
             }

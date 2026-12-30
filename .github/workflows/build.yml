@@ -55,6 +55,8 @@ jobs:
         run: |
           APK="wandtablet-kiosk-${VERSION_NAME}.apk"
           cp app/build/outputs/apk/release/app-release.apk "$APK"
-          gh release create "v${VERSION_NAME}" "$APK" \
+          # Zusätzlich mit festem Namen – dann zeigt .../releases/latest/download/wandtablet-kiosk.apk immer auf die neueste Version
+          cp app/build/outputs/apk/release/app-release.apk wandtablet-kiosk.apk
+          gh release create "v${VERSION_NAME}" "$APK" wandtablet-kiosk.apk \
             --title "Version ${VERSION_NAME}" \
             --notes "Automatisch gebaut aus Commit ${GITHUB_SHA::7}."
